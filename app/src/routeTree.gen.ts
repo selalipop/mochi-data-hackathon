@@ -21,6 +21,13 @@ import { Route as ChatLayoutChatsRouteImport } from './routes/_chat-layout/chats
 import { Route as ChatLayoutChatsChatIdRouteImport } from './routes/_chat-layout/chats.$chatId'
 import { Route as ApiV1RpcSplatRouteImport } from './routes/api/v1/rpc.$'
 import { Route as ApiV1AuthCallbackRouteImport } from './routes/api/v1/auth/callback'
+import { Route as ApiV1AgentStreamRouteImport } from './routes/api/v1/agent/stream'
+import { Route as ApiV1AgentPermissionStatusRouteImport } from './routes/api/v1/agent/permission-status'
+import { Route as ApiV1AgentPermissionRouteImport } from './routes/api/v1/agent/permission'
+import { Route as ApiV1AgentErrorRouteImport } from './routes/api/v1/agent/error'
+import { Route as ApiV1AgentCompleteRouteImport } from './routes/api/v1/agent/complete'
+import { Route as ApiV1AgentC1StreamRouteImport } from './routes/api/v1/agent/c1-stream'
+import { Route as ApiV1ChatChatIdStreamRouteImport } from './routes/api/v1/chat/$chatId/stream'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
@@ -80,6 +87,42 @@ const ApiV1AuthCallbackRoute = ApiV1AuthCallbackRouteImport.update({
   path: '/api/v1/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1AgentStreamRoute = ApiV1AgentStreamRouteImport.update({
+  id: '/api/v1/agent/stream',
+  path: '/api/v1/agent/stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1AgentPermissionStatusRoute =
+  ApiV1AgentPermissionStatusRouteImport.update({
+    id: '/api/v1/agent/permission-status',
+    path: '/api/v1/agent/permission-status',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1AgentPermissionRoute = ApiV1AgentPermissionRouteImport.update({
+  id: '/api/v1/agent/permission',
+  path: '/api/v1/agent/permission',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1AgentErrorRoute = ApiV1AgentErrorRouteImport.update({
+  id: '/api/v1/agent/error',
+  path: '/api/v1/agent/error',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1AgentCompleteRoute = ApiV1AgentCompleteRouteImport.update({
+  id: '/api/v1/agent/complete',
+  path: '/api/v1/agent/complete',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1AgentC1StreamRoute = ApiV1AgentC1StreamRouteImport.update({
+  id: '/api/v1/agent/c1-stream',
+  path: '/api/v1/agent/c1-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ChatChatIdStreamRoute = ApiV1ChatChatIdStreamRouteImport.update({
+  id: '/api/v1/chat/$chatId/stream',
+  path: '/api/v1/chat/$chatId/stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/chats': typeof ChatLayoutChatsRouteWithChildren
@@ -90,8 +133,15 @@ export interface FileRoutesByFullPath {
   '/auth/redirect': typeof AuthRedirectRoute
   '/': typeof LayoutIndexRoute
   '/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
+  '/api/v1/agent/c1-stream': typeof ApiV1AgentC1StreamRoute
+  '/api/v1/agent/complete': typeof ApiV1AgentCompleteRoute
+  '/api/v1/agent/error': typeof ApiV1AgentErrorRoute
+  '/api/v1/agent/permission': typeof ApiV1AgentPermissionRoute
+  '/api/v1/agent/permission-status': typeof ApiV1AgentPermissionStatusRoute
+  '/api/v1/agent/stream': typeof ApiV1AgentStreamRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
+  '/api/v1/chat/$chatId/stream': typeof ApiV1ChatChatIdStreamRoute
 }
 export interface FileRoutesByTo {
   '/chats': typeof ChatLayoutChatsRouteWithChildren
@@ -102,8 +152,15 @@ export interface FileRoutesByTo {
   '/auth/redirect': typeof AuthRedirectRoute
   '/': typeof LayoutIndexRoute
   '/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
+  '/api/v1/agent/c1-stream': typeof ApiV1AgentC1StreamRoute
+  '/api/v1/agent/complete': typeof ApiV1AgentCompleteRoute
+  '/api/v1/agent/error': typeof ApiV1AgentErrorRoute
+  '/api/v1/agent/permission': typeof ApiV1AgentPermissionRoute
+  '/api/v1/agent/permission-status': typeof ApiV1AgentPermissionStatusRoute
+  '/api/v1/agent/stream': typeof ApiV1AgentStreamRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
+  '/api/v1/chat/$chatId/stream': typeof ApiV1ChatChatIdStreamRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -117,8 +174,15 @@ export interface FileRoutesById {
   '/auth/redirect': typeof AuthRedirectRoute
   '/_layout/': typeof LayoutIndexRoute
   '/_chat-layout/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
+  '/api/v1/agent/c1-stream': typeof ApiV1AgentC1StreamRoute
+  '/api/v1/agent/complete': typeof ApiV1AgentCompleteRoute
+  '/api/v1/agent/error': typeof ApiV1AgentErrorRoute
+  '/api/v1/agent/permission': typeof ApiV1AgentPermissionRoute
+  '/api/v1/agent/permission-status': typeof ApiV1AgentPermissionStatusRoute
+  '/api/v1/agent/stream': typeof ApiV1AgentStreamRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
+  '/api/v1/chat/$chatId/stream': typeof ApiV1ChatChatIdStreamRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -131,8 +195,15 @@ export interface FileRouteTypes {
     | '/auth/redirect'
     | '/'
     | '/chats/$chatId'
+    | '/api/v1/agent/c1-stream'
+    | '/api/v1/agent/complete'
+    | '/api/v1/agent/error'
+    | '/api/v1/agent/permission'
+    | '/api/v1/agent/permission-status'
+    | '/api/v1/agent/stream'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
+    | '/api/v1/chat/$chatId/stream'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/chats'
@@ -143,8 +214,15 @@ export interface FileRouteTypes {
     | '/auth/redirect'
     | '/'
     | '/chats/$chatId'
+    | '/api/v1/agent/c1-stream'
+    | '/api/v1/agent/complete'
+    | '/api/v1/agent/error'
+    | '/api/v1/agent/permission'
+    | '/api/v1/agent/permission-status'
+    | '/api/v1/agent/stream'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
+    | '/api/v1/chat/$chatId/stream'
   id:
     | '__root__'
     | '/_chat-layout'
@@ -157,16 +235,30 @@ export interface FileRouteTypes {
     | '/auth/redirect'
     | '/_layout/'
     | '/_chat-layout/chats/$chatId'
+    | '/api/v1/agent/c1-stream'
+    | '/api/v1/agent/complete'
+    | '/api/v1/agent/error'
+    | '/api/v1/agent/permission'
+    | '/api/v1/agent/permission-status'
+    | '/api/v1/agent/stream'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
+    | '/api/v1/chat/$chatId/stream'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   ChatLayoutRoute: typeof ChatLayoutRouteWithChildren
   LayoutRoute: typeof LayoutRouteWithChildren
   AuthRedirectRoute: typeof AuthRedirectRoute
+  ApiV1AgentC1StreamRoute: typeof ApiV1AgentC1StreamRoute
+  ApiV1AgentCompleteRoute: typeof ApiV1AgentCompleteRoute
+  ApiV1AgentErrorRoute: typeof ApiV1AgentErrorRoute
+  ApiV1AgentPermissionRoute: typeof ApiV1AgentPermissionRoute
+  ApiV1AgentPermissionStatusRoute: typeof ApiV1AgentPermissionStatusRoute
+  ApiV1AgentStreamRoute: typeof ApiV1AgentStreamRoute
   ApiV1AuthCallbackRoute: typeof ApiV1AuthCallbackRoute
   ApiV1RpcSplatRoute: typeof ApiV1RpcSplatRoute
+  ApiV1ChatChatIdStreamRoute: typeof ApiV1ChatChatIdStreamRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -255,6 +347,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1AuthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/agent/stream': {
+      id: '/api/v1/agent/stream'
+      path: '/api/v1/agent/stream'
+      fullPath: '/api/v1/agent/stream'
+      preLoaderRoute: typeof ApiV1AgentStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/agent/permission-status': {
+      id: '/api/v1/agent/permission-status'
+      path: '/api/v1/agent/permission-status'
+      fullPath: '/api/v1/agent/permission-status'
+      preLoaderRoute: typeof ApiV1AgentPermissionStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/agent/permission': {
+      id: '/api/v1/agent/permission'
+      path: '/api/v1/agent/permission'
+      fullPath: '/api/v1/agent/permission'
+      preLoaderRoute: typeof ApiV1AgentPermissionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/agent/error': {
+      id: '/api/v1/agent/error'
+      path: '/api/v1/agent/error'
+      fullPath: '/api/v1/agent/error'
+      preLoaderRoute: typeof ApiV1AgentErrorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/agent/complete': {
+      id: '/api/v1/agent/complete'
+      path: '/api/v1/agent/complete'
+      fullPath: '/api/v1/agent/complete'
+      preLoaderRoute: typeof ApiV1AgentCompleteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/agent/c1-stream': {
+      id: '/api/v1/agent/c1-stream'
+      path: '/api/v1/agent/c1-stream'
+      fullPath: '/api/v1/agent/c1-stream'
+      preLoaderRoute: typeof ApiV1AgentC1StreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/chat/$chatId/stream': {
+      id: '/api/v1/chat/$chatId/stream'
+      path: '/api/v1/chat/$chatId/stream'
+      fullPath: '/api/v1/chat/$chatId/stream'
+      preLoaderRoute: typeof ApiV1ChatChatIdStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -305,8 +446,15 @@ const rootRouteChildren: RootRouteChildren = {
   ChatLayoutRoute: ChatLayoutRouteWithChildren,
   LayoutRoute: LayoutRouteWithChildren,
   AuthRedirectRoute: AuthRedirectRoute,
+  ApiV1AgentC1StreamRoute: ApiV1AgentC1StreamRoute,
+  ApiV1AgentCompleteRoute: ApiV1AgentCompleteRoute,
+  ApiV1AgentErrorRoute: ApiV1AgentErrorRoute,
+  ApiV1AgentPermissionRoute: ApiV1AgentPermissionRoute,
+  ApiV1AgentPermissionStatusRoute: ApiV1AgentPermissionStatusRoute,
+  ApiV1AgentStreamRoute: ApiV1AgentStreamRoute,
   ApiV1AuthCallbackRoute: ApiV1AuthCallbackRoute,
   ApiV1RpcSplatRoute: ApiV1RpcSplatRoute,
+  ApiV1ChatChatIdStreamRoute: ApiV1ChatChatIdStreamRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

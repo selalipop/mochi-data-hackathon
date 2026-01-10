@@ -1,9 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Spinner } from "@heroui/react";
-import { api } from "convex/_generated/api";
-import type { Doc, Id } from "convex/_generated/dataModel";
+import { orpc } from "@/lib/orpc/query";
 import { ChatView } from "@/ui/chat/ChatView";
 
 export const Route = createFileRoute("/_chat-layout/chats/$chatId")({
@@ -12,19 +10,24 @@ export const Route = createFileRoute("/_chat-layout/chats/$chatId")({
 
 function ChatPage() {
   const { chatId } = Route.useParams();
-  const typedChatId = chatId as Id<"chats">;
 
   // Query the chat
-  const chatQuery = useQuery(convexQuery(api.chats.get, { id: typedChatId }));
+  const chatQuery = useQuery(orpc.chat.get.queryOptions({ input: { chatId } }));
+
+  // Query messages
+  const messagesQuery = useQuery(orpc.chat.getMessages.queryOptions({ input: { chatId } }));
 
   // Query the machine status
-  const machineQuery = useQuery(convexQuery(api.machines.getByChat, { chatId: typedChatId }));
+  const machineQuery = useQuery(orpc.chat.getMachine.queryOptions({ input: { chatId } }));
 
   // Query the streaming state
-  const streamingQuery = useQuery(convexQuery(api.chats.getStreamingState, { chatId: typedChatId }));
+  const streamingQuery = useQuery({
+    ...orpc.chat.getStreamState.queryOptions({ input: { chatId } }),
+    refetchInterval: 1000, // Poll for updates while streaming
+  });
 
   // Query pending permission requests
-  const permissionQuery = useQuery(convexQuery(api.permissions.getPending, { chatId: typedChatId }));
+  const permissionQuery = useQuery(orpc.chat.getPendingPermission.queryOptions({ input: { chatId } }));
 
   if (chatQuery.isLoading) {
     return (
@@ -57,10 +60,11 @@ function ChatPage() {
 
   return (
     <ChatView
-      chat={chatQuery.data as Doc<"chats">}
-      machine={(machineQuery.data as Doc<"machines"> | undefined) ?? null}
-      streamingState={(streamingQuery.data as Doc<"chatStreams"> | undefined) ?? null}
-      pendingPermission={(permissionQuery.data as Doc<"permissionRequests"> | undefined) ?? null}
+      chat={chatQuery.data}
+      messages={messagesQuery.data ?? []}
+      machine={machineQuery.data ?? null}
+      streamingState={streamingQuery.data ?? null}
+      pendingPermission={permissionQuery.data ?? null}
     />
   );
 }

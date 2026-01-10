@@ -5,17 +5,22 @@ import {
   useNavigate,
   useParams,
 } from "@tanstack/react-router";
-import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button, Spinner, cn } from "@heroui/react";
 import { Plus, MessageSquare, ChevronLeft } from "lucide-react";
-import { api } from "convex/_generated/api";
-import type { Doc } from "convex/_generated/dataModel";
+import { orpc } from "@/lib/orpc/query";
 import { useCurrentUser } from "@/lib/chat/useCurrentUser";
 
 export const Route = createFileRoute("/_chat-layout/chats")({
   component: ChatsPage,
 });
+
+interface Chat {
+  id: string;
+  title?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 function ChatsPage() {
   const navigate = useNavigate();
@@ -23,26 +28,27 @@ function ChatsPage() {
   const { userId, isLoading: userLoading, error: userError } = useCurrentUser();
 
   // Query user's chats
-  const chatsQuery = useQuery(
-    convexQuery(api.chats.listByUser, userId ? { userId } : "skip")
-  );
+  const chatsQuery = useQuery({
+    ...orpc.chat.list.queryOptions(),
+    enabled: !!userId,
+  });
 
   // Create new chat mutation
   const createChatMutation = useMutation({
-    mutationFn: useConvexMutation(api.chats.create),
-    onSuccess: (chatId: string) => {
-      navigate({ to: "/chats/$chatId", params: { chatId } });
+    ...orpc.chat.create.mutationOptions(),
+    onSuccess: (data) => {
+      navigate({ to: "/chats/$chatId", params: { chatId: data.chatId } });
     },
   });
 
   const handleNewChat = () => {
     if (!userId) return;
-    createChatMutation.mutate({ userId });
+    createChatMutation.mutate({});
   };
 
   const isLoading = userLoading || chatsQuery.isLoading;
   const error = userError ?? chatsQuery.error;
-  const chats = chatsQuery.data as Doc<"chats">[] | undefined;
+  const chats = chatsQuery.data as Chat[] | undefined;
   const hasChatSelected = !!chatId;
 
   return (
@@ -119,13 +125,13 @@ function ChatsPage() {
           ) : (
             <ul className="divide-y divide-border">
               {chats.map((chat) => (
-                <li key={chat._id}>
+                <li key={chat.id}>
                   <Link
                     to="/chats/$chatId"
-                    params={{ chatId: chat._id }}
+                    params={{ chatId: chat.id }}
                     className={cn(
                       "flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface",
-                      chatId === chat._id && "bg-surface"
+                      chatId === chat.id && "bg-surface"
                     )}
                     data-testid="chat-list-item"
                   >
@@ -140,21 +146,9 @@ function ChatsPage() {
                         {chat.title ?? "New Chat"}
                       </p>
                       <p className="truncate text-sm text-muted">
-                        {chat.messages.length > 0
-                          ? chat.messages[chat.messages.length - 1]?.content.slice(
-                              0,
-                              50
-                            ) +
-                            ((chat.messages[chat.messages.length - 1]?.content
-                              .length ?? 0) > 50
-                              ? "..."
-                              : "")
-                          : "No messages yet"}
+                        {formatRelativeTime(chat.updatedAt)}
                       </p>
                     </div>
-                    <span className="text-xs text-muted">
-                      {formatRelativeTime(chat.updatedAt)}
-                    </span>
                   </Link>
                 </li>
               ))}
@@ -191,8 +185,9 @@ function ChatsPage() {
 /**
  * Format a timestamp as a relative time string (e.g., "2h ago", "Yesterday")
  */
-function formatRelativeTime(timestamp: number): string {
+function formatRelativeTime(date: Date): string {
   const now = Date.now();
+  const timestamp = date.getTime();
   const diff = now - timestamp;
 
   const seconds = Math.floor(diff / 1000);
@@ -206,5 +201,5 @@ function formatRelativeTime(timestamp: number): string {
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days}d ago`;
 
-  return new Date(timestamp).toLocaleDateString();
+  return date.toLocaleDateString();
 }

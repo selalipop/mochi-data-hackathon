@@ -4,22 +4,30 @@
  * Bridges connections from the Mochi backend to the Claude Agent SDK.
  * Runs on Fly.io Machines using Bun runtime.
  *
- * Protocol (WebSocket - legacy):
- * - Backend connects via WebSocket with auth token
- * - Backend sends commands: connect, query, interrupt, snapshot
- * - Agent responds with events via WebSocket
- *
- * Protocol (HTTP - primary):
- * - Convex POSTs to /query with message content
- * - Agent streams responses via HTTP callbacks to Convex
+ * Protocol (HTTP):
+ * - Backend POSTs to /query with message content
+ * - Agent streams responses via HTTP callbacks to backend
  */
 
 import { loadConfig } from "./config.ts";
-import { MessageHandler } from "./message-handler.ts";
 import { HttpQueryHandler } from "./http-query-handler.ts";
-import type { WebSocketData, HttpQueryRequest } from "./types.ts";
+import type { HttpQueryRequest } from "./types.ts";
+
+// Global unhandled error handlers - MUST be at the top
+process.on("uncaughtException", (error: Error) => {
+  console.error(`[Agent] UNCAUGHT EXCEPTION:`, error.message);
+  console.error(`[Agent] Stack:`, error.stack);
+});
+
+process.on("unhandledRejection", (reason: unknown) => {
+  console.error(`[Agent] UNHANDLED REJECTION:`, reason);
+  if (reason instanceof Error) {
+    console.error(`[Agent] Stack:`, reason.stack);
+  }
+});
 
 // Load configuration
+console.log(`[Agent] Loading configuration...`);
 const config = loadConfig();
 
 console.log(`[Agent] Starting Mochi Agent...`);
@@ -27,17 +35,16 @@ console.log(`[Agent] Conversation: ${config.conversationId}`);
 console.log(`[Agent] Workspace: ${config.workspaceDir}`);
 console.log(`[Agent] Notebooks: ${config.notebooksDir}`);
 console.log(`[Agent] Port: ${config.port}`);
+console.log(`[Agent] Model: ${config.model}`);
+console.log(`[Agent] Allowed tools: ${config.allowedTools.join(", ")}`);
 
-// Track connected wsHandler for WebSocket mode (legacy)
-let wsHandler: MessageHandler | null = null;
-
-// HTTP query wsHandler (primary mode)
+// HTTP query handler
 const httpHandler = new HttpQueryHandler(config);
 
-const server = Bun.serve<WebSocketData>({
+const server = Bun.serve({
   port: config.port,
 
-  async fetch(req, server) {
+  async fetch(req) {
     const url = new URL(req.url);
 
     // Health check endpoint
@@ -45,7 +52,6 @@ const server = Bun.serve<WebSocketData>({
       return new Response(
         JSON.stringify({
           status: "healthy",
-          wsConnected: wsHandler !== null,
           httpProcessing: httpHandler.isProcessing(),
           conversation_id: config.conversationId,
           session_id: httpHandler.getSessionId(),
@@ -57,7 +63,7 @@ const server = Bun.serve<WebSocketData>({
       );
     }
 
-    // HTTP Query endpoint (primary - used by Convex)
+    // HTTP Query endpoint (used by backend)
     if (url.pathname === "/query" && req.method === "POST") {
       try {
         const body = (await req.json()) as HttpQueryRequest;
@@ -109,96 +115,7 @@ const server = Bun.serve<WebSocketData>({
       );
     }
 
-    // WebSocket upgrade (legacy - for direct connections)
-    if (url.pathname === "/ws") {
-      const token = url.searchParams.get("token");
-
-      if (token !== config.wsAuthToken) {
-        console.log(`[Agent] Unauthorized WS connection attempt`);
-        return new Response("Unauthorized", { status: 401 });
-      }
-
-      // Only allow one WebSocket connection at a time
-      if (wsHandler !== null) {
-        console.log(`[Agent] Rejecting WS connection - already connected`);
-        return new Response("Already connected", { status: 409 });
-      }
-
-      const upgraded = server.upgrade(req, {
-        data: {
-          conversationId: config.conversationId,
-        } satisfies WebSocketData,
-      });
-
-      if (!upgraded) {
-        return new Response("WebSocket upgrade failed", { status: 500 });
-      }
-
-      return undefined;
-    }
-
     return new Response("Not Found", { status: 404 });
-  },
-
-  websocket: {
-    open(ws) {
-      console.log(`[Agent] Backend connected`);
-
-      // Create new wsHandler for this connection
-      wsHandler = new MessageHandler(config);
-
-      // Send initial connected event (before connect command)
-      // This acknowledges the WebSocket connection
-      ws.send(
-        JSON.stringify({
-          type: "connected",
-          session_id: null,
-        })
-      );
-    },
-
-    async message(ws, message) {
-      if (!wsHandler) {
-        console.error(`[Agent] Message received but no wsHandler`);
-        ws.send(
-          JSON.stringify({
-            type: "error",
-            code: "NOT_CONNECTED",
-            message: "No wsHandler available",
-            fatal: true,
-          })
-        );
-        return;
-      }
-
-      try {
-        await wsHandler.handleMessage(ws, message);
-      } catch (error) {
-        console.error(`[Agent] Unhandled error:`, error);
-        ws.send(
-          JSON.stringify({
-            type: "error",
-            code: "SDK_ERROR",
-            message: error instanceof Error ? error.message : "Unknown error",
-            fatal: true,
-          })
-        );
-      }
-    },
-
-    async close(ws, code, reason) {
-      console.log(`[Agent] Backend disconnected (code: ${code})`);
-
-      // Cleanup wsHandler
-      if (wsHandler) {
-        await wsHandler.cleanup();
-        wsHandler = null;
-      }
-    },
-
-    error(ws, error) {
-      console.error(`[Agent] WebSocket error:`, error);
-    },
   },
 });
 
@@ -207,12 +124,6 @@ console.log(`[Agent] Listening on port ${config.port}`);
 // Handle graceful shutdown
 const shutdown = async () => {
   console.log(`[Agent] Shutting down...`);
-
-  if (wsHandler) {
-    await wsHandler.cleanup();
-    wsHandler = null;
-  }
-
   server.stop();
   process.exit(0);
 };

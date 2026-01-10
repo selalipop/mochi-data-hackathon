@@ -6,6 +6,7 @@ const buildServerEnv = createIsomorphicFn()
   .server(() =>
     parseEnv(process.env, {
       POSTGRES_URL: z.string(),
+      MONGODB_URI: z.string(),
       NODE_ENV: z.enum(["development", "testing", "production"]).default("development"),
       IMPERSONATED_USER: z.coerce.number().optional(),
       DB_LOGGING: z.boolean().default(false),
@@ -18,6 +19,8 @@ const buildServerEnv = createIsomorphicFn()
       VITE_SUPABASE_URL: z.string(),
       VITE_SUPABASE_ANON_KEY: z.string(),
       PORT: z.number().optional(),
+      FLY_API_TOKEN: z.string().optional(),
+      FLY_APP_NAME: z.string().default("mochi-machines"),
     }),
   )
   .client(() => {

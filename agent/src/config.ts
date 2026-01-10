@@ -21,6 +21,11 @@ export interface Config {
   // Agent configuration
   allowedTools: string[];
   model?: string;
+
+  // C1 (Thesys GenUI) configuration
+  c1Enabled: boolean;
+  c1ApiKey?: string;
+  c1Model: string;
 }
 
 export function loadConfig(): Config {
@@ -42,6 +47,10 @@ export function loadConfig(): Config {
   const allowedToolsStr =
     process.env.ALLOWED_TOOLS || "Read,Write,Bash,Glob,Grep";
 
+  // C1 configuration (optional - enabled if API key is provided)
+  const c1ApiKey = process.env.THESYS_API_KEY;
+  const c1Enabled = !!c1ApiKey;
+
   return {
     port: Number(process.env.PORT) || 9000,
     wsAuthToken,
@@ -52,5 +61,8 @@ export function loadConfig(): Config {
     dataDir: process.env.DATA_DIR || "/home/user/data",
     allowedTools: allowedToolsStr.split(",").map((t) => t.trim()),
     model: process.env.MODEL || undefined,
+    c1Enabled,
+    c1ApiKey,
+    c1Model: process.env.THESYS_MODEL || "c1-nightly",
   };
 }

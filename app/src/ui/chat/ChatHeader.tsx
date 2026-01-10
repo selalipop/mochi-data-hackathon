@@ -1,15 +1,13 @@
-import { useConvexMutation } from "@convex-dev/react-query";
 import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { api } from "convex/_generated/api";
-import type { Id } from "convex/_generated/dataModel";
 import { ChevronLeft, Trash2 } from "lucide-react";
+import { orpc } from "@/lib/orpc/query";
 import { useDialog } from "../dialog/useDialog";
 
 interface ChatHeaderProps {
   title: string;
-  chatId: Id<"chats">;
+  chatId: string;
 }
 
 export function ChatHeader({ title, chatId }: ChatHeaderProps) {
@@ -17,7 +15,7 @@ export function ChatHeader({ title, chatId }: ChatHeaderProps) {
   const dialog = useDialog();
 
   const deleteMutation = useMutation({
-    mutationFn: useConvexMutation(api.chats.remove),
+    ...orpc.chat.delete.mutationOptions(),
     onSuccess: () => {
       navigate({ to: "/chats" });
     },

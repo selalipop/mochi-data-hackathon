@@ -10,6 +10,7 @@ import type {
   PermissionCallbackPayload,
   CompleteCallbackPayload,
   ErrorCallbackPayload,
+  C1CallbackPayload,
 } from "./types.ts";
 
 export interface CallbackSenderConfig {
@@ -24,6 +25,7 @@ export class CallbackSender {
 
   constructor(config: CallbackSenderConfig) {
     this.config = config;
+    console.log(`[CallbackSender] Initialized: callbackUrl=${config.callbackUrl}, chatId=${config.chatId}`);
   }
 
   /**
@@ -37,6 +39,7 @@ export class CallbackSender {
       ...payload,
     };
 
+    console.log(`[CallbackSender] sendStream: type=${payload.type}, messageId=${messageId}`);
     this.enqueue(`${this.config.callbackUrl}/stream`, fullPayload);
   }
 
@@ -49,6 +52,7 @@ export class CallbackSender {
     toolName: string,
     toolInput: unknown
   ): Promise<{ approved: boolean; message?: string }> {
+    console.log(`[CallbackSender] sendPermissionRequest: tool=${toolName}, requestId=${requestId}`);
     const payload: PermissionCallbackPayload = {
       chatId: this.config.chatId,
       messageId,
@@ -59,7 +63,8 @@ export class CallbackSender {
     };
 
     // Send the permission request
-    const response = await this.post(`${this.config.callbackUrl}/permission`, payload);
+    await this.post(`${this.config.callbackUrl}/permission`, payload);
+    console.log(`[CallbackSender] Permission request sent, polling for response...`);
 
     // Poll for permission response
     return this.pollForPermission(requestId);
@@ -75,6 +80,7 @@ export class CallbackSender {
     durationMs: number,
     costUsd?: number
   ): void {
+    console.log(`[CallbackSender] sendComplete: messageId=${messageId}, sessionId=${sessionId}, turns=${numTurns}, durationMs=${durationMs}`);
     const payload: CompleteCallbackPayload = {
       chatId: this.config.chatId,
       messageId,
@@ -92,6 +98,7 @@ export class CallbackSender {
    * Send error event
    */
   sendError(messageId: string, error: string, fatal: boolean): void {
+    console.error(`[CallbackSender] sendError: messageId=${messageId}, fatal=${fatal}, error=${error}`);
     const payload: ErrorCallbackPayload = {
       chatId: this.config.chatId,
       messageId,
@@ -101,6 +108,70 @@ export class CallbackSender {
     };
 
     this.enqueue(`${this.config.callbackUrl}/error`, payload);
+  }
+
+  /**
+   * Send C1 block start event (creates block with isPending=true)
+   */
+  sendC1Start(messageId: string, blockId: string, prompt: string): void {
+    const payload: C1CallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      type: "c1_start",
+      blockId,
+      prompt,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/c1-stream`, payload);
+  }
+
+  /**
+   * Send C1 chunk event (appends DSL chunk to block)
+   */
+  sendC1Chunk(messageId: string, blockId: string, chunk: string): void {
+    const payload: C1CallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      type: "c1_chunk",
+      blockId,
+      chunk,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/c1-stream`, payload);
+  }
+
+  /**
+   * Send C1 complete event (marks block as complete)
+   */
+  sendC1Complete(messageId: string, blockId: string, fullDsl: string): void {
+    const payload: C1CallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      type: "c1_complete",
+      blockId,
+      fullDsl,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/c1-stream`, payload);
+  }
+
+  /**
+   * Send C1 error event (marks block as error)
+   */
+  sendC1Error(messageId: string, blockId: string, error: string): void {
+    const payload: C1CallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      type: "c1_error",
+      blockId,
+      error,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/c1-stream`, payload);
   }
 
   /**
@@ -115,9 +186,14 @@ export class CallbackSender {
    * Enqueue a callback (fire-and-forget with tracking)
    */
   private enqueue(url: string, payload: unknown): void {
-    const promise = this.post(url, payload).catch((error) => {
-      console.error(`[CallbackSender] Failed to send callback to ${url}:`, error);
-    });
+    const promise = this.post(url, payload)
+      .then(() => {
+        console.log(`[CallbackSender] Callback succeeded: ${url}`);
+      })
+      .catch((error) => {
+        console.error(`[CallbackSender] CALLBACK FAILED: ${url}`);
+        console.error(`[CallbackSender] Error:`, error instanceof Error ? error.message : error);
+      });
     this.pendingCallbacks.push(promise);
   }
 
@@ -125,19 +201,35 @@ export class CallbackSender {
    * Make a POST request
    */
   private async post(url: string, payload: unknown): Promise<Response> {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    console.log(`[CallbackSender] POST: ${url}`);
+    const startTime = Date.now();
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const durationMs = Date.now() - startTime;
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`[CallbackSender] POST failed: ${url} status=${response.status} durationMs=${durationMs}`);
+        console.error(`[CallbackSender] Response body:`, errorText);
+        throw new Error(`HTTP ${response.status}: ${errorText}`);
+      }
+
+      console.log(`[CallbackSender] POST success: ${url} status=${response.status} durationMs=${durationMs}`);
+      return response;
+    } catch (error) {
+      const durationMs = Date.now() - startTime;
+      console.error(`[CallbackSender] POST exception: ${url} durationMs=${durationMs}`);
+      console.error(`[CallbackSender] Exception:`, error instanceof Error ? error.message : error);
+      throw error;
     }
-
-    return response;
   }
 
   /**

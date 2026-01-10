@@ -1,7 +1,7 @@
 /**
  * Event Translator
  *
- * Translates SDK messages into outbound WebSocket events.
+ * Translates SDK messages into translated events for HTTP callbacks.
  *
  * Key insight: With streaming enabled, SDK yields complete message objects
  * with partial content (not delta patches). We track what's been sent
@@ -10,7 +10,7 @@
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
-  OutboundEvent,
+  TranslatedEvent,
   TextEvent,
   ThinkingEvent,
   ToolStartEvent,
@@ -50,7 +50,7 @@ export class EventTranslator {
     message: SDKMessage,
     messageId: string,
     sessionId: string | null
-  ): Generator<OutboundEvent> {
+  ): Generator<TranslatedEvent> {
     switch (message.type) {
       case "assistant":
         yield* this.handleAssistantMessage(message, messageId);
@@ -75,7 +75,7 @@ export class EventTranslator {
   private *handleAssistantMessage(
     message: SDKMessage & { type: "assistant" },
     messageId: string
-  ): Generator<OutboundEvent> {
+  ): Generator<TranslatedEvent> {
     const content = message.message.content;
 
     for (const block of content) {
@@ -132,7 +132,7 @@ export class EventTranslator {
   private *handleStreamEvent(
     message: SDKMessage & { type: "stream_event" },
     messageId: string
-  ): Generator<OutboundEvent> {
+  ): Generator<TranslatedEvent> {
     const event = message.event;
 
     switch (event.type) {
@@ -187,7 +187,7 @@ export class EventTranslator {
     message: SDKMessage & { type: "result" },
     messageId: string,
     sessionId: string | null
-  ): Generator<OutboundEvent> {
+  ): Generator<TranslatedEvent> {
     const event: TurnCompleteEvent = {
       type: "turn_complete",
       session_id: sessionId ?? message.session_id ?? "",

@@ -1,9 +1,15 @@
 import { Spinner } from "@heroui/react";
-import { AlertCircle, CheckCircle, XCircle } from "lucide-react";
-import type { Doc } from "convex/_generated/dataModel";
+import { AlertCircle, XCircle } from "lucide-react";
+
+interface Machine {
+  id: string;
+  state: string;
+  flyMachineId?: string | null;
+  errorMessage?: string | null;
+}
 
 interface MachineStatusProps {
-  machine: Doc<"machines">;
+  machine: Machine;
 }
 
 export function MachineStatus({ machine }: MachineStatusProps) {

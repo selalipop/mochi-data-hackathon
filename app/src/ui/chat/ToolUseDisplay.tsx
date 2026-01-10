@@ -12,13 +12,13 @@ import {
 } from "lucide-react";
 
 interface ToolEvent {
-  type: "start" | "result";
+  type: string;
   toolUseId: string;
   toolName: string;
   input?: unknown;
   output?: unknown;
   isError?: boolean;
-  timestamp: number;
+  timestamp?: Date | number;
 }
 
 interface ToolUseDisplayProps {

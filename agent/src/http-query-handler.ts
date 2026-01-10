@@ -43,7 +43,14 @@ export class HttpQueryHandler {
    * Returns immediately with 202 Accepted, processes async.
    */
   async handleQuery(request: HttpQueryRequest): Promise<void> {
+    console.log(`[HttpHandler] handleQuery START`);
+    console.log(`[HttpHandler] messageId=${request.messageId}`);
+    console.log(`[HttpHandler] callbackUrl=${request.callbackUrl}`);
+    console.log(`[HttpHandler] contentLength=${request.content.length}`);
+    console.log(`[HttpHandler] sessionId=${request.sessionId ?? "none"}`);
+
     if (this.state.isProcessing) {
+      console.error(`[HttpHandler] REJECTED: Already processing a query`);
       throw new Error("Already processing a query");
     }
 
@@ -51,6 +58,7 @@ export class HttpQueryHandler {
     let numTurns = 0;
 
     // Create callback sender for this request
+    console.log(`[HttpHandler] Creating CallbackSender...`);
     const sender = new CallbackSender({
       callbackUrl: request.callbackUrl,
       authToken: request.authToken,
@@ -59,6 +67,7 @@ export class HttpQueryHandler {
 
     // Initialize SDK client if needed
     if (!this.sdkClient || request.sessionId !== this.state.sessionId) {
+      console.log(`[HttpHandler] Creating new SDKClient (sessionId changed or first query)`);
       this.sdkClient = new SDKClient({
         config: {
           workspaceDir: this.config.workspaceDir,
@@ -67,19 +76,33 @@ export class HttpQueryHandler {
           allowedTools: this.config.allowedTools,
           model: this.config.model,
         },
+        fullConfig: this.config,
         sessionId: request.sessionId,
       });
       this.state.sessionId = request.sessionId ?? null;
+    } else {
+      console.log(`[HttpHandler] Reusing existing SDKClient`);
     }
+
+    // Set C1 callback context for streaming updates
+    this.sdkClient.setC1CallbackContext({
+      sender,
+      messageId: request.messageId,
+    });
 
     this.state.isProcessing = true;
     this.state.currentMessageId = request.messageId;
     this.translator.reset();
 
-    console.log(`[HttpHandler] Processing query: messageId=${request.messageId}`);
+    console.log(`[HttpHandler] Starting SDK query execution...`);
+    console.log(`[HttpHandler] Content being sent to SDK:`, request.content.substring(0, 500));
 
     try {
+      console.log(`[HttpHandler] Entering for-await loop over sdkClient.executeQuery()...`);
+      let sdkMessageCount = 0;
       for await (const sdkMessage of this.sdkClient.executeQuery(request.content)) {
+        sdkMessageCount++;
+        console.log(`[HttpHandler] SDK message #${sdkMessageCount} type=${sdkMessage.type}`);
         // Update session ID if we learn it
         const sessionId = this.sdkClient.getSessionId();
         if (sessionId && !this.state.sessionId) {
@@ -141,6 +164,7 @@ export class HttpQueryHandler {
 
       // Send turn complete
       const durationMs = Date.now() - startTime;
+      console.log(`[HttpHandler] Query execution finished, sending complete callback...`);
       sender.sendComplete(
         request.messageId,
         this.state.sessionId ?? "",
@@ -149,17 +173,28 @@ export class HttpQueryHandler {
       );
 
       // Wait for all callbacks to complete
+      console.log(`[HttpHandler] Flushing pending callbacks...`);
       await sender.flush();
 
-      console.log(`[HttpHandler] Query complete: durationMs=${durationMs}, turns=${numTurns}`);
+      console.log(`[HttpHandler] Query SUCCESS: messageId=${request.messageId} durationMs=${durationMs} turns=${numTurns}`);
     } catch (error) {
+      const durationMs = Date.now() - startTime;
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
-      console.error(`[HttpHandler] Query failed:`, error);
+      console.error(`[HttpHandler] Query FAILED: messageId=${request.messageId} durationMs=${durationMs}`);
+      console.error(`[HttpHandler] Error type:`, error?.constructor?.name);
+      console.error(`[HttpHandler] Error message:`, errorMessage);
+      if (error instanceof Error && error.stack) {
+        console.error(`[HttpHandler] Stack trace:`, error.stack);
+      }
       sender.sendError(request.messageId, errorMessage, true);
+      console.log(`[HttpHandler] Flushing error callback...`);
       await sender.flush();
     } finally {
+      // Clear C1 callback context
+      this.sdkClient?.clearC1CallbackContext();
       this.state.isProcessing = false;
       this.state.currentMessageId = null;
+      console.log(`[HttpHandler] handleQuery END`);
     }
   }
 

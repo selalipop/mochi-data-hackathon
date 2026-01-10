@@ -1,14 +1,20 @@
 import { useState } from "react";
-import { useConvexMutation } from "@convex-dev/react-query";
 import { useMutation } from "@tanstack/react-query";
 import { Button, Modal } from "@heroui/react";
 import { ShieldAlert, Terminal, FileText, Edit3, Search, Globe, FolderOpen } from "lucide-react";
-import { api } from "convex/_generated/api";
-import type { Doc, Id } from "convex/_generated/dataModel";
+import { orpc } from "@/lib/orpc/query";
+
+interface PermissionRequest {
+  id: string;
+  requestId: string;
+  toolName: string;
+  toolInput: unknown;
+  createdAt: Date;
+}
 
 interface PermissionModalProps {
-  request: Doc<"permissionRequests">;
-  chatId: Id<"chats">;
+  request: PermissionRequest;
+  chatId: string;
 }
 
 /**
@@ -52,11 +58,11 @@ export function PermissionModal({ request }: PermissionModalProps) {
   const [showDenyReason, setShowDenyReason] = useState(false);
 
   const approveMutation = useMutation({
-    mutationFn: useConvexMutation(api.permissions.approve),
+    ...orpc.chat.approvePermission.mutationOptions(),
   });
 
   const denyMutation = useMutation({
-    mutationFn: useConvexMutation(api.permissions.deny),
+    ...orpc.chat.denyPermission.mutationOptions(),
   });
 
   const Icon = getToolIcon(request.toolName);
@@ -112,7 +118,7 @@ export function PermissionModal({ request }: PermissionModalProps) {
                 {request.toolName}
               </span>
             </div>
-            {request.toolInput && (
+            {request.toolInput != null && (
               <pre
                 className="mt-2 max-h-40 overflow-auto rounded bg-default/50 p-2 font-mono text-xs text-muted"
                 data-testid="permission-tool-input"

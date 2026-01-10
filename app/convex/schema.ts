@@ -91,6 +91,20 @@ export default defineSchema({
         timestamp: v.number(),
       })
     ),
+    c1Blocks: v.optional(
+      v.array(
+        v.object({
+          blockId: v.string(),
+          prompt: v.string(),
+          dsl: v.string(),
+          isPending: v.boolean(),
+          isError: v.boolean(),
+          errorMessage: v.optional(v.string()),
+          createdAt: v.optional(v.number()),
+          completedAt: v.optional(v.number()),
+        })
+      )
+    ),
     errorMessage: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_chat", ["chatId"]),

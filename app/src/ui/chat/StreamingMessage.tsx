@@ -1,10 +1,32 @@
 import { cn } from "@heroui/react";
 import { Bot, Brain } from "lucide-react";
-import type { Doc } from "convex/_generated/dataModel";
 import { ToolUseDisplay } from "./ToolUseDisplay";
+import { C1BlockDisplay, type C1Block } from "./C1BlockDisplay";
+
+interface ToolEvent {
+  type: string;
+  toolUseId: string;
+  toolName: string;
+  input?: unknown;
+  output?: unknown;
+  isError?: boolean;
+  timestamp?: Date | number;
+}
+
+interface StreamingState {
+  id: string;
+  messageId: string;
+  status: string;
+  accumulatedText: string;
+  thinkingText?: string | null;
+  toolEvents: ToolEvent[];
+  c1Blocks?: C1Block[] | unknown[];
+  errorMessage?: string | null;
+  updatedAt: Date;
+}
 
 interface StreamingMessageProps {
-  state: Doc<"chatStreams">;
+  state: StreamingState;
   "data-streaming"?: string;
 }
 
@@ -12,6 +34,9 @@ export function StreamingMessage({ state, ...props }: StreamingMessageProps) {
   const hasText = !!state.accumulatedText;
   const hasThinking = !!state.thinkingText;
   const hasToolEvents = state.toolEvents.length > 0;
+  // c1Blocks may not exist in old documents, so default to empty array
+  const c1Blocks = (state.c1Blocks ?? []) as C1Block[];
+  const hasC1Blocks = c1Blocks.length > 0;
   const isError = state.status === "error";
 
   return (
@@ -44,6 +69,15 @@ export function StreamingMessage({ state, ...props }: StreamingMessageProps) {
           </div>
         )}
 
+        {/* C1 Blocks */}
+        {hasC1Blocks && (
+          <div className="space-y-3">
+            {c1Blocks.map((block) => (
+              <C1BlockDisplay key={block.blockId} block={block} />
+            ))}
+          </div>
+        )}
+
         {/* Text content */}
         {hasText && (
           <div
@@ -71,7 +105,7 @@ export function StreamingMessage({ state, ...props }: StreamingMessageProps) {
         )}
 
         {/* Streaming cursor */}
-        {state.status === "streaming" && !hasText && !hasThinking && !hasToolEvents && (
+        {state.status === "streaming" && !hasText && !hasThinking && !hasToolEvents && !hasC1Blocks && (
           <div className="flex items-center gap-1.5">
             <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
             <span className="text-sm text-muted">Thinking...</span>
