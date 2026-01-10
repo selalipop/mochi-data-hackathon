@@ -1,0 +1,17 @@
+{
+  "name": "test-notebook",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "preview": "notebooks preview --root .",
+    "build": "notebooks build --root . -- *.html",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@observablehq/notebook-kit": "^1.5.0",
+    "postgres": "^3.4.7"
+  }
+}

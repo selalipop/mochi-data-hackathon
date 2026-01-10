@@ -1,0 +1,55 @@
+import type {Cell} from "./notebook.js";
+
+export function isInterpreter(mode: Cell["mode"]): boolean {
+  return mode === "node" || mode === "python" || mode === "r";
+}
+
+export function getInterpreterExtension(format: Cell["format"]): string {
+  switch (format) {
+    case "html":
+    case "text":
+      return ".txt";
+    case "jpeg":
+      return ".jpg";
+    case "json":
+    case "arrow":
+    case "parquet":
+    case "csv":
+    case "tsv":
+    case "png":
+    case "gif":
+    case "svg":
+    case "webp":
+    case "xml":
+      return `.${format}`;
+    default:
+      return ".bin";
+  }
+}
+
+export function getInterpreterMethod(format: Cell["format"]): string {
+  switch (format) {
+    case "arrow":
+    case "parquet":
+    case "json":
+    case "blob":
+    case "text":
+    case "xml":
+      return `.${format}()`;
+    case "html":
+      return `.text().then((text) => html({raw: [text]}))`;
+    case "buffer":
+      return ".arrayBuffer()";
+    case "jpeg":
+    case "png":
+    case "gif":
+    case "svg":
+    case "webp":
+      return ".image()";
+    case "csv":
+    case "tsv":
+      return `.${format}({typed: true})`;
+    default:
+      return "";
+  }
+}

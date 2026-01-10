@@ -1,0 +1,40 @@
+<!doctype html>
+<notebook>
+  <title>Spellbound Data Explorer</title>
+  <script type="text/markdown">
+    # Spellbound Data Explorer
+
+    This notebook queries the Spellbound database to display character and message data.
+  </script>
+  <script type="text/markdown">
+    ## Top 10 Characters by Word Count
+  </script>
+  <script type="application/sql" database="spellbound" output="top_characters">
+    SELECT
+      id,
+      preferred_name,
+      SUBSTRING(description, 1, 100) AS description_preview,
+      total_word_count,
+      created_at
+    FROM character
+    WHERE visibility = 'public'
+    ORDER BY total_word_count DESC
+    LIMIT 10
+  </script>
+  <script type="text/markdown">
+    ## 10 Most Recent Messages
+  </script>
+  <script type="application/sql" database="spellbound" output="recent_messages">
+    SELECT
+      id,
+      conversation_id,
+      SUBSTRING(array_to_string(content, ' '), 1, 200) AS content_preview,
+      created_at,
+      ai_generated,
+      model_id
+    FROM messages
+    WHERE delete_reason IS NULL
+    ORDER BY created_at DESC
+    LIMIT 10
+  </script>
+</notebook>

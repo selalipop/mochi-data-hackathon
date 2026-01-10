@@ -1,0 +1,234 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+/* Mabry Font */
+@font-face {
+  font-family: 'Mabry';
+  src: url('/src/assets/fonts/mabry/mabry-regular-pro.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mabry';
+  src: url('/src/assets/fonts/mabry/mabry-medium-pro.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mabry';
+  src: url('/src/assets/fonts/mabry/mabry-bold-pro.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Soehne Mono Font */
+@font-face {
+  font-family: 'Soehne Mono';
+  src: url('/src/assets/fonts/soehne-mono/soehne-mono-book.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  /* Mochi Light Theme - Warm, earthy aesthetic for BI tools */
+  :root,
+  [data-theme="light"] {
+    color-scheme: light;
+
+    /* Primitive Colors */
+    --white: oklch(100% 0 0);
+    --black: oklch(0% 0 0);
+    --snow: oklch(0.99 0.005 85);
+    --eclipse: oklch(0.1698 0.02 20);
+
+    /* Font families */
+    --font-mabry: 'Mabry', system-ui, -apple-system, sans-serif;
+    --font-soehne-mono: 'Soehne Mono', 'Courier New', monospace;
+
+    /* Spacing scale */
+    --spacing: 0.25rem;
+
+    /* Border */
+    --border-width: 0px;
+    --field-border-width: 1px;
+    --disabled-opacity: 0.5;
+
+    /* Ring offset */
+    --ring-offset-width: 2px;
+
+    /* Cursor */
+    --cursor-interactive: pointer;
+    --cursor-disabled: not-allowed;
+
+    /* Radius */
+    --radius: 0.5rem;
+    --field-radius: calc(var(--radius) * 1.5);
+
+    /* Base Colors - Warm cream/beige */
+    --background: oklch(0.965 0.012 85);
+    --foreground: oklch(0.25 0.02 50);
+
+    /* Surface: Cards, accordions - Warm white */
+    --surface: oklch(0.99 0.006 85);
+    --surface-foreground: var(--foreground);
+
+    /* Overlay: Tooltips, popovers, modals */
+    --overlay: var(--surface);
+    --overlay-foreground: var(--foreground);
+
+    /* Muted text */
+    --muted: oklch(0.55 0.015 50);
+    --scrollbar: oklch(0.85 0.01 85);
+
+    /* Default/Neutral */
+    --default: oklch(0.92 0.008 85);
+    --default-foreground: var(--eclipse);
+
+    /* Accent - Sage Green (primary action color) */
+    --accent: oklch(0.52 0.09 145);
+    --accent-foreground: var(--snow);
+
+    /* Form Field Defaults */
+    --field-background: var(--surface);
+    --field-foreground: var(--foreground);
+    --field-placeholder: var(--muted);
+    --field-border: oklch(0.88 0.012 85);
+
+    /* Status Colors - Warm-tinted */
+    --success: oklch(0.62 0.14 145);
+    --success-foreground: var(--snow);
+
+    --warning: oklch(0.7859 0.14 90);
+    --warning-foreground: var(--eclipse);
+
+    --danger: oklch(0.58 0.16 25);
+    --danger-foreground: var(--snow);
+
+    /* Component Colors */
+    --segment: var(--surface);
+    --segment-foreground: var(--foreground);
+
+    /* Misc Colors */
+    --border: oklch(0.90 0.01 85);
+    --separator: oklch(0.92 0.008 85);
+    --focus: var(--accent);
+    --link: oklch(0.45 0.10 145);
+
+    /* Shadows - Soft, warm */
+    --surface-shadow:
+      0 2px 4px 0 rgba(60, 50, 40, 0.04),
+      0 1px 2px 0 rgba(60, 50, 40, 0.06),
+      0 0 1px 0 rgba(60, 50, 40, 0.06);
+    --overlay-shadow:
+      0 4px 16px 0 rgba(60, 50, 40, 0.08),
+      0 8px 24px 0 rgba(60, 50, 40, 0.09);
+    --field-shadow:
+      0 1px 2px 0 rgba(60, 50, 40, 0.04),
+      0 0 1px 0 rgba(60, 50, 40, 0.06);
+
+    /* Skeleton Animation */
+    --skeleton-animation: shimmer;
+
+    /* Chart/Data Visualization Colors */
+    --chart-1: oklch(0.45 0.08 145); /* Dark Sage */
+    --chart-2: oklch(0.60 0.12 35);  /* Coral/Terracotta */
+    --chart-3: oklch(0.72 0.12 80);  /* Golden/Mustard */
+    --chart-4: oklch(0.50 0.03 50);  /* Muted Gray-Brown */
+    --chart-5: oklch(0.55 0.10 200); /* Dusty Teal */
+    --chart-6: oklch(0.65 0.08 320); /* Muted Mauve */
+    --chart-7: oklch(0.58 0.12 60);  /* Amber */
+    --chart-8: oklch(0.48 0.06 180); /* Slate Blue */
+  }
+
+  /* Mochi Dark Theme - Neutral charcoal */
+  .dark,
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Base Colors - Neutral charcoal (#232326 base) */
+    --background: oklch(0.20 0.005 270);
+    --foreground: oklch(0.92 0.01 75);
+
+    /* Surface - Slightly lighter */
+    --surface: oklch(0.24 0.005 270);
+    --surface-foreground: var(--foreground);
+
+    /* Overlay - Elevated */
+    --overlay: oklch(0.28 0.005 270);
+    --overlay-foreground: var(--foreground);
+
+    /* Muted - Good contrast for readability */
+    --muted: oklch(0.62 0.01 270);
+    --scrollbar: oklch(0.42 0.005 270);
+
+    /* Default/Neutral */
+    --default: oklch(0.30 0.005 270);
+    --default-foreground: var(--foreground);
+
+    /* Accent - Warm gold */
+    --accent: oklch(0.75 0.10 85);
+    --accent-foreground: oklch(0.20 0.005 270);
+
+    /* Form Field Defaults */
+    --field-background: var(--default);
+    --field-foreground: var(--foreground);
+    --field-placeholder: var(--muted);
+    --field-border: oklch(0.38 0.005 270);
+
+    /* Status Colors */
+    --success: oklch(0.68 0.14 145);
+    --success-foreground: oklch(0.20 0.005 270);
+
+    --warning: oklch(0.78 0.12 85);
+    --warning-foreground: oklch(0.20 0.005 270);
+
+    --danger: oklch(0.65 0.16 25);
+    --danger-foreground: var(--foreground);
+
+    /* Component Colors */
+    --segment: oklch(0.32 0.005 270);
+    --segment-foreground: var(--foreground);
+
+    /* Misc Colors */
+    --border: oklch(0.32 0.005 270);
+    --separator: oklch(0.28 0.005 270);
+    --focus: var(--accent);
+    --link: oklch(0.72 0.10 85);
+
+    /* Shadows - Minimal in dark mode */
+    --surface-shadow: 0 0 0 0 transparent;
+    --overlay-shadow: 0 0 0 0 transparent;
+    --field-shadow: 0 0 0 0 transparent;
+
+    /* Chart Colors */
+    --chart-1: oklch(0.65 0.10 145);  /* Sage */
+    --chart-2: oklch(0.72 0.12 45);   /* Coral */
+    --chart-3: oklch(0.80 0.10 85);   /* Gold */
+    --chart-4: oklch(0.55 0.02 270);  /* Slate */
+    --chart-5: oklch(0.68 0.12 200);  /* Teal */
+    --chart-6: oklch(0.72 0.10 320);  /* Mauve */
+    --chart-7: oklch(0.75 0.12 60);   /* Amber */
+    --chart-8: oklch(0.60 0.08 180);  /* Cyan */
+  }
+}
+
+/* Chart colors for Tailwind utilities */
+@theme inline {
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --font-sans: var(--font-mabry);
+  --font-mono: var(--font-soehne-mono);
+  
+}
