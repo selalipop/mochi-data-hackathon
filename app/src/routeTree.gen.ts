@@ -10,17 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LayoutRouteImport } from './routes/_layout'
+import { Route as ChatLayoutRouteImport } from './routes/_chat-layout'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as AuthRedirectRouteImport } from './routes/auth/redirect'
 import { Route as LayoutScenarioVariantsRouteImport } from './routes/_layout/scenario-variants'
 import { Route as LayoutProfileRouteImport } from './routes/_layout/profile'
 import { Route as LayoutMyStoriesRouteImport } from './routes/_layout/my-stories'
 import { Route as LayoutHealthRouteImport } from './routes/_layout/health'
+import { Route as ChatLayoutChatsRouteImport } from './routes/_chat-layout/chats'
+import { Route as ChatLayoutChatsChatIdRouteImport } from './routes/_chat-layout/chats.$chatId'
 import { Route as ApiV1RpcSplatRouteImport } from './routes/api/v1/rpc.$'
 import { Route as ApiV1AuthCallbackRouteImport } from './routes/api/v1/auth/callback'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatLayoutRoute = ChatLayoutRouteImport.update({
+  id: '/_chat-layout',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LayoutIndexRoute = LayoutIndexRouteImport.update({
@@ -53,6 +60,16 @@ const LayoutHealthRoute = LayoutHealthRouteImport.update({
   path: '/health',
   getParentRoute: () => LayoutRoute,
 } as any)
+const ChatLayoutChatsRoute = ChatLayoutChatsRouteImport.update({
+  id: '/chats',
+  path: '/chats',
+  getParentRoute: () => ChatLayoutRoute,
+} as any)
+const ChatLayoutChatsChatIdRoute = ChatLayoutChatsChatIdRouteImport.update({
+  id: '/$chatId',
+  path: '/$chatId',
+  getParentRoute: () => ChatLayoutChatsRoute,
+} as any)
 const ApiV1RpcSplatRoute = ApiV1RpcSplatRouteImport.update({
   id: '/api/v1/rpc/$',
   path: '/api/v1/rpc/$',
@@ -65,72 +82,87 @@ const ApiV1AuthCallbackRoute = ApiV1AuthCallbackRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
+  '/chats': typeof ChatLayoutChatsRouteWithChildren
   '/health': typeof LayoutHealthRoute
   '/my-stories': typeof LayoutMyStoriesRoute
   '/profile': typeof LayoutProfileRoute
   '/scenario-variants': typeof LayoutScenarioVariantsRoute
   '/auth/redirect': typeof AuthRedirectRoute
   '/': typeof LayoutIndexRoute
+  '/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
 }
 export interface FileRoutesByTo {
+  '/chats': typeof ChatLayoutChatsRouteWithChildren
   '/health': typeof LayoutHealthRoute
   '/my-stories': typeof LayoutMyStoriesRoute
   '/profile': typeof LayoutProfileRoute
   '/scenario-variants': typeof LayoutScenarioVariantsRoute
   '/auth/redirect': typeof AuthRedirectRoute
   '/': typeof LayoutIndexRoute
+  '/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/_chat-layout': typeof ChatLayoutRouteWithChildren
   '/_layout': typeof LayoutRouteWithChildren
+  '/_chat-layout/chats': typeof ChatLayoutChatsRouteWithChildren
   '/_layout/health': typeof LayoutHealthRoute
   '/_layout/my-stories': typeof LayoutMyStoriesRoute
   '/_layout/profile': typeof LayoutProfileRoute
   '/_layout/scenario-variants': typeof LayoutScenarioVariantsRoute
   '/auth/redirect': typeof AuthRedirectRoute
   '/_layout/': typeof LayoutIndexRoute
+  '/_chat-layout/chats/$chatId': typeof ChatLayoutChatsChatIdRoute
   '/api/v1/auth/callback': typeof ApiV1AuthCallbackRoute
   '/api/v1/rpc/$': typeof ApiV1RpcSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/chats'
     | '/health'
     | '/my-stories'
     | '/profile'
     | '/scenario-variants'
     | '/auth/redirect'
     | '/'
+    | '/chats/$chatId'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/chats'
     | '/health'
     | '/my-stories'
     | '/profile'
     | '/scenario-variants'
     | '/auth/redirect'
     | '/'
+    | '/chats/$chatId'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
   id:
     | '__root__'
+    | '/_chat-layout'
     | '/_layout'
+    | '/_chat-layout/chats'
     | '/_layout/health'
     | '/_layout/my-stories'
     | '/_layout/profile'
     | '/_layout/scenario-variants'
     | '/auth/redirect'
     | '/_layout/'
+    | '/_chat-layout/chats/$chatId'
     | '/api/v1/auth/callback'
     | '/api/v1/rpc/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  ChatLayoutRoute: typeof ChatLayoutRouteWithChildren
   LayoutRoute: typeof LayoutRouteWithChildren
   AuthRedirectRoute: typeof AuthRedirectRoute
   ApiV1AuthCallbackRoute: typeof ApiV1AuthCallbackRoute
@@ -144,6 +176,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: ''
       preLoaderRoute: typeof LayoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_chat-layout': {
+      id: '/_chat-layout'
+      path: ''
+      fullPath: ''
+      preLoaderRoute: typeof ChatLayoutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_layout/': {
@@ -188,6 +227,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutHealthRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_chat-layout/chats': {
+      id: '/_chat-layout/chats'
+      path: '/chats'
+      fullPath: '/chats'
+      preLoaderRoute: typeof ChatLayoutChatsRouteImport
+      parentRoute: typeof ChatLayoutRoute
+    }
+    '/_chat-layout/chats/$chatId': {
+      id: '/_chat-layout/chats/$chatId'
+      path: '/$chatId'
+      fullPath: '/chats/$chatId'
+      preLoaderRoute: typeof ChatLayoutChatsChatIdRouteImport
+      parentRoute: typeof ChatLayoutChatsRoute
+    }
     '/api/v1/rpc/$': {
       id: '/api/v1/rpc/$'
       path: '/api/v1/rpc/$'
@@ -204,6 +257,30 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface ChatLayoutChatsRouteChildren {
+  ChatLayoutChatsChatIdRoute: typeof ChatLayoutChatsChatIdRoute
+}
+
+const ChatLayoutChatsRouteChildren: ChatLayoutChatsRouteChildren = {
+  ChatLayoutChatsChatIdRoute: ChatLayoutChatsChatIdRoute,
+}
+
+const ChatLayoutChatsRouteWithChildren = ChatLayoutChatsRoute._addFileChildren(
+  ChatLayoutChatsRouteChildren,
+)
+
+interface ChatLayoutRouteChildren {
+  ChatLayoutChatsRoute: typeof ChatLayoutChatsRouteWithChildren
+}
+
+const ChatLayoutRouteChildren: ChatLayoutRouteChildren = {
+  ChatLayoutChatsRoute: ChatLayoutChatsRouteWithChildren,
+}
+
+const ChatLayoutRouteWithChildren = ChatLayoutRoute._addFileChildren(
+  ChatLayoutRouteChildren,
+)
 
 interface LayoutRouteChildren {
   LayoutHealthRoute: typeof LayoutHealthRoute
@@ -225,6 +302,7 @@ const LayoutRouteWithChildren =
   LayoutRoute._addFileChildren(LayoutRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  ChatLayoutRoute: ChatLayoutRouteWithChildren,
   LayoutRoute: LayoutRouteWithChildren,
   AuthRedirectRoute: AuthRedirectRoute,
   ApiV1AuthCallbackRoute: ApiV1AuthCallbackRoute,

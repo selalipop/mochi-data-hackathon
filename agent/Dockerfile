@@ -14,14 +14,23 @@ RUN bun build ./src/runner.ts --compile --outfile agent-runner
 # Minimal runtime image
 FROM debian:bookworm-slim
 
-# Install ca-certificates for HTTPS, curl for healthchecks, and tar/gzip for snapshots
+# Install ca-certificates for HTTPS, curl for healthchecks, tar/gzip for snapshots,
+# and Node.js for Claude Code CLI
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     tar \
-    gzip && \
+    gzip \
+    nodejs \
+    npm && \
     rm -rf /var/lib/apt/lists/*
+
+# Install Claude Code CLI globally (required by @anthropic-ai/claude-agent-sdk)
+# Verify installation path matches pathToClaudeCodeExecutable in sdk-client.ts
+RUN npm install -g @anthropic-ai/claude-code && \
+    which claude && \
+    claude --version
 
 # Create non-root user with home directory
 RUN useradd -m -s /bin/bash user

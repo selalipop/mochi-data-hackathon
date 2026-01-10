@@ -147,3 +147,62 @@ export interface AgentConfig {
 export interface WebSocketData {
   conversationId: string;
 }
+
+// ============================================
+// HTTP Query Types (for Convex -> Agent communication)
+// ============================================
+
+/**
+ * HTTP request body for POST /query
+ * Convex sends this to trigger agent processing
+ */
+export interface HttpQueryRequest {
+  content: string;
+  messageId: string;
+  callbackUrl: string; // Base URL for Convex HTTP routes
+  authToken: string; // Token to authenticate callbacks
+  sessionId?: string; // For resuming sessions
+}
+
+/**
+ * Callback payload types sent to Convex
+ */
+export interface StreamCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  type: "text" | "thinking" | "tool_start" | "tool_result";
+  content?: string;
+  toolUseId?: string;
+  toolName?: string;
+  toolInput?: unknown;
+  toolOutput?: unknown;
+  isError?: boolean;
+}
+
+export interface PermissionCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  requestId: string;
+  toolName: string;
+  toolInput: unknown;
+}
+
+export interface CompleteCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  sessionId: string;
+  numTurns: number;
+  durationMs: number;
+  costUsd?: number;
+}
+
+export interface ErrorCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  error: string;
+  fatal: boolean;
+}

@@ -6,7 +6,8 @@
     "skipLibCheck": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
+    // Disabled due to @convex-dev/react-query library incompatibility
+    // "exactOptionalPropertyTypes": true,
     "useUnknownInCatchVariables": true,
     "noImplicitOverride": true,
     "noImplicitReturns": true,
@@ -21,7 +22,8 @@
     "jsx": "react-jsx",
     "incremental": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "convex/_generated/*": ["./convex/_generated/*"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "vite-plugin-close.js"],

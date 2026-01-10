@@ -43,6 +43,7 @@ export class SDKClient {
         abortController: this.abortController,
         resume: this.sessionId ?? undefined,
         model: this.config.model,
+        pathToClaudeCodeExecutable: "/usr/local/bin/claude",
       },
     });
 
