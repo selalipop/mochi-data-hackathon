@@ -2,10 +2,8 @@
  * Event Translator
  *
  * Translates SDK messages into translated events for HTTP callbacks.
- *
- * Key insight: With streaming enabled, SDK yields complete message objects
- * with partial content (not delta patches). We track what's been sent
- * to extract only new content.
+ * Accumulates text per block and sends full content with sequence numbers
+ * so backend can handle out-of-order arrivals.
  */
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -18,28 +16,28 @@ import type {
   TurnCompleteEvent,
 } from "./types.ts";
 
-interface ContentBlockState {
-  textLength: number;
-  thinkingLength: number;
-  emittedToolIds: Set<string>;
+interface BlockInfo {
+  type: "text" | "thinking" | "tool_use" | "tool_result";
+  accumulatedText: string; // Full text so far (for text/thinking)
+  seq: number; // Sequence number for this block
+  toolUseId?: string;
 }
 
 export class EventTranslator {
-  private blockState: ContentBlockState = {
-    textLength: 0,
-    thinkingLength: 0,
-    emittedToolIds: new Set(),
-  };
+  // Map from block index to block info
+  private blocks: Map<number, BlockInfo> = new Map();
+  // Track tool_use blocks by their ID for matching tool_result
+  private toolUseIndexById: Map<string, number> = new Map();
+  // Next block index for tool_result (not provided by SDK directly)
+  private nextBlockIndex = 0;
 
   /**
    * Reset state between queries.
    */
   reset(): void {
-    this.blockState = {
-      textLength: 0,
-      thinkingLength: 0,
-      emittedToolIds: new Set(),
-    };
+    this.blocks.clear();
+    this.toolUseIndexById.clear();
+    this.nextBlockIndex = 0;
   }
 
   /**
@@ -71,6 +69,7 @@ export class EventTranslator {
   /**
    * Handle complete assistant messages.
    * These come after streaming is complete for a response.
+   * We use these primarily for tool_result which doesn't stream.
    */
   private *handleAssistantMessage(
     message: SDKMessage & { type: "assistant" },
@@ -78,13 +77,25 @@ export class EventTranslator {
   ): Generator<TranslatedEvent> {
     const content = message.message.content;
 
-    for (const block of content) {
+    for (let i = 0; i < content.length; i++) {
+      const block = content[i];
+
       if (block.type === "tool_use") {
         // Only emit if not already emitted via streaming
-        if (!this.blockState.emittedToolIds.has(block.id)) {
-          this.blockState.emittedToolIds.add(block.id);
+        if (!this.blocks.has(i)) {
+          this.blocks.set(i, {
+            type: "tool_use",
+            accumulatedText: "",
+            seq: 0,
+            toolUseId: block.id,
+          });
+          this.toolUseIndexById.set(block.id, i);
+          this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
+
           yield {
             type: "tool_start",
+            block_index: i,
+            seq: 0,
             tool_use_id: block.id,
             tool: block.name,
             input: block.input as Record<string, unknown>,
@@ -92,32 +103,83 @@ export class EventTranslator {
           } as ToolStartEvent;
         }
       } else if (block.type === "tool_result") {
+        // tool_result gets a new block index
+        const blockIndex = this.nextBlockIndex++;
+        this.blocks.set(blockIndex, {
+          type: "tool_result",
+          accumulatedText: "",
+          seq: 0,
+          toolUseId: block.tool_use_id,
+        });
+
         yield {
           type: "tool_result",
+          block_index: blockIndex,
+          seq: 0,
           tool_use_id: block.tool_use_id,
           output: block.content,
           is_error: block.is_error ?? false,
           message_id: messageId,
         } as ToolResultEvent;
       } else if (block.type === "text") {
-        // Emit any remaining text not sent via streaming
-        const newText = block.text.slice(this.blockState.textLength);
-        if (newText.length > 0) {
-          this.blockState.textLength = block.text.length;
+        const existing = this.blocks.get(i);
+        if (existing) {
+          // Check if there's new text
+          if (block.text !== existing.accumulatedText) {
+            existing.accumulatedText = block.text;
+            existing.seq++;
+            yield {
+              type: "text",
+              block_index: i,
+              seq: existing.seq,
+              content: existing.accumulatedText,
+              message_id: messageId,
+            } as TextEvent;
+          }
+        } else {
+          // New block
+          this.blocks.set(i, {
+            type: "text",
+            accumulatedText: block.text,
+            seq: 0,
+          });
+          this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
+
           yield {
             type: "text",
-            content: newText,
+            block_index: i,
+            seq: 0,
+            content: block.text,
             message_id: messageId,
           } as TextEvent;
         }
       } else if (block.type === "thinking") {
-        // Emit any remaining thinking not sent via streaming
-        const newThinking = block.thinking.slice(this.blockState.thinkingLength);
-        if (newThinking.length > 0) {
-          this.blockState.thinkingLength = block.thinking.length;
+        const existing = this.blocks.get(i);
+        if (existing) {
+          if (block.thinking !== existing.accumulatedText) {
+            existing.accumulatedText = block.thinking;
+            existing.seq++;
+            yield {
+              type: "thinking",
+              block_index: i,
+              seq: existing.seq,
+              content: existing.accumulatedText,
+              message_id: messageId,
+            } as ThinkingEvent;
+          }
+        } else {
+          this.blocks.set(i, {
+            type: "thinking",
+            accumulatedText: block.thinking,
+            seq: 0,
+          });
+          this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
+
           yield {
             type: "thinking",
-            content: newThinking,
+            block_index: i,
+            seq: 0,
+            content: block.thinking,
             message_id: messageId,
           } as ThinkingEvent;
         }
@@ -136,42 +198,88 @@ export class EventTranslator {
     const event = message.event;
 
     switch (event.type) {
-      case "content_block_delta": {
-        const delta = event.delta;
+      case "content_block_start": {
+        const blockIndex = event.index;
+        const block = event.content_block;
+        this.nextBlockIndex = Math.max(this.nextBlockIndex, blockIndex + 1);
 
-        if (delta.type === "text_delta") {
+        if (block.type === "text") {
+          this.blocks.set(blockIndex, {
+            type: "text",
+            accumulatedText: "",
+            seq: 0,
+          });
+          // Emit initial empty text block
           yield {
             type: "text",
-            content: delta.text,
+            block_index: blockIndex,
+            seq: 0,
+            content: "",
             message_id: messageId,
           } as TextEvent;
-          // Track for deduplication
-          this.blockState.textLength += delta.text.length;
-        } else if (delta.type === "thinking_delta") {
+        } else if (block.type === "thinking") {
+          this.blocks.set(blockIndex, {
+            type: "thinking",
+            accumulatedText: "",
+            seq: 0,
+          });
           yield {
             type: "thinking",
-            content: delta.thinking,
+            block_index: blockIndex,
+            seq: 0,
+            content: "",
             message_id: messageId,
           } as ThinkingEvent;
-          // Track for deduplication
-          this.blockState.thinkingLength += delta.thinking.length;
-        }
-        break;
-      }
+        } else if (block.type === "tool_use") {
+          this.blocks.set(blockIndex, {
+            type: "tool_use",
+            accumulatedText: "",
+            seq: 0,
+            toolUseId: block.id,
+          });
+          this.toolUseIndexById.set(block.id, blockIndex);
 
-      case "content_block_start": {
-        const block = event.content_block;
-
-        if (block.type === "tool_use") {
-          this.blockState.emittedToolIds.add(block.id);
           yield {
             type: "tool_start",
+            block_index: blockIndex,
+            seq: 0,
             tool_use_id: block.id,
             tool: block.name,
             input: {}, // Input comes incrementally via deltas
             message_id: messageId,
           } as ToolStartEvent;
         }
+        break;
+      }
+
+      case "content_block_delta": {
+        const blockIndex = event.index;
+        const delta = event.delta;
+        const existing = this.blocks.get(blockIndex);
+
+        if (delta.type === "text_delta" && existing) {
+          // Accumulate the delta and increment seq
+          existing.accumulatedText += delta.text;
+          existing.seq++;
+          yield {
+            type: "text",
+            block_index: blockIndex,
+            seq: existing.seq,
+            content: existing.accumulatedText, // Full text, not delta
+            message_id: messageId,
+          } as TextEvent;
+        } else if (delta.type === "thinking_delta" && existing) {
+          existing.accumulatedText += delta.thinking;
+          existing.seq++;
+          yield {
+            type: "thinking",
+            block_index: blockIndex,
+            seq: existing.seq,
+            content: existing.accumulatedText, // Full text, not delta
+            message_id: messageId,
+          } as ThinkingEvent;
+        }
+        // input_json_delta for tool_use is handled by the assistant message
         break;
       }
 

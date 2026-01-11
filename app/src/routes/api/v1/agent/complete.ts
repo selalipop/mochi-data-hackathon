@@ -1,11 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ensureConnected } from "@/lib/mongo/connection";
 import {
-  ChatStream,
+  AssistantMessage,
+  AssistantStatus,
   Machine,
-  Message,
   Chat,
-  StreamStatus,
 } from "@/lib/mongo/models";
 import { serverLogger } from "@/lib/logger";
 
@@ -44,47 +43,29 @@ export const Route = createFileRoute("/api/v1/agent/complete")({
             .exec();
 
           if (!machine || machine.wsAuthToken !== payload.authToken) {
-            log.warn("agent/complete: Unauthorized", { chatId: payload.chatId });
+            log.warn("agent/complete: Unauthorized", {
+              chatId: payload.chatId,
+            });
             return new Response("Unauthorized", { status: 401 });
           }
 
-          // Get the stream to get accumulated text
-          const stream = await ChatStream.findOne({
-            chatId: payload.chatId,
-            messageId: payload.messageId,
-          })
-            .lean()
-            .exec();
-
-          if (stream && stream.accumulatedText) {
-            log.debug("agent/complete: Creating assistant message", {
-              chatId: payload.chatId,
-              messageId: payload.messageId,
-              textLength: stream.accumulatedText.length,
-            });
-            // Create the assistant message from accumulated text
-            await Message.create({
-              chatId: payload.chatId,
-              messageId: `${payload.messageId}-assistant`,
-              role: "assistant",
-              content: stream.accumulatedText,
-            });
-          } else {
-            log.warn("agent/complete: No accumulated text found", {
-              chatId: payload.chatId,
-              messageId: payload.messageId,
-              hasStream: !!stream,
-            });
-          }
-
-          // Update stream status to complete
-          await ChatStream.findOneAndUpdate(
-            { chatId: payload.chatId, messageId: payload.messageId },
+          // Update assistant message status to complete
+          const result = await AssistantMessage.findOneAndUpdate(
+            { messageId: payload.messageId },
             {
-              status: StreamStatus.COMPLETE,
+              status: AssistantStatus.COMPLETE,
+              sessionId: payload.sessionId,
+              costUsd: payload.costUsd,
               updatedAt: new Date(),
             }
           );
+
+          if (!result) {
+            log.warn("agent/complete: Message not found", {
+              chatId: payload.chatId,
+              messageId: payload.messageId,
+            });
+          }
 
           // Update machine with new session ID
           await Machine.findOneAndUpdate(
@@ -94,7 +75,10 @@ export const Route = createFileRoute("/api/v1/agent/complete")({
               updatedAt: new Date(),
             }
           );
-          log.debug("agent/complete: Updated session ID", { chatId: payload.chatId, sessionId: payload.sessionId });
+          log.debug("agent/complete: Updated session ID", {
+            chatId: payload.chatId,
+            sessionId: payload.sessionId,
+          });
 
           // Update chat timestamp
           await Chat.findByIdAndUpdate(payload.chatId, {
@@ -113,7 +97,9 @@ export const Route = createFileRoute("/api/v1/agent/complete")({
             headers: { "Content-Type": "application/json" },
           });
         } catch (error) {
-          log.error("agent/complete: Error", { error: error instanceof Error ? error.message : error });
+          log.error("agent/complete: Error", {
+            error: error instanceof Error ? error.message : error,
+          });
           console.error("[Agent Complete] Error:", error);
           return new Response(
             JSON.stringify({

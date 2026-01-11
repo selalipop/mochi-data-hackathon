@@ -1,23 +1,69 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 
-export interface ToolEvent {
-  type: "start" | "result";
-  toolUseId: string;
-  toolName: string;
-  input?: unknown;
-  output?: unknown;
-  isError?: boolean;
-  timestamp: string;
+// Content block types matching the SDK
+export interface TextBlock {
+  type: "text";
+  text: string;
 }
 
-export interface StreamState {
+export interface ThinkingBlock {
+  type: "thinking";
+  thinking: string;
+}
+
+export interface ToolUseBlock {
+  type: "tool_use";
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+export interface ToolResultBlock {
+  type: "tool_result";
+  tool_use_id: string;
+  content: unknown;
+  is_error?: boolean;
+}
+
+export interface C1Block {
+  type: "c1";
+  blockId: string;
+  prompt?: string;
+  dsl: string;
+  isPending: boolean;
+  isError?: boolean;
+}
+
+export type ContentBlock =
+  | TextBlock
+  | ThinkingBlock
+  | ToolUseBlock
+  | ToolResultBlock
+  | C1Block;
+
+// Message types
+export interface BaseMessage {
+  id: string;
   messageId: string;
-  status: "idle" | "streaming" | "awaiting_permission" | "complete" | "error";
-  accumulatedText: string;
-  thinkingText?: string;
-  toolEvents: ToolEvent[];
+  role: "user" | "assistant";
+  createdAt: string;
+}
+
+export interface UserMessage extends BaseMessage {
+  role: "user";
+  content: string;
+}
+
+export interface AssistantMessage extends BaseMessage {
+  role: "assistant";
+  status: "streaming" | "complete" | "error";
+  blocks: ContentBlock[];
+  sessionId?: string;
+  costUsd?: number;
   errorMessage?: string;
 }
+
+export type Message = UserMessage | AssistantMessage;
 
 export interface PermissionState {
   requestId: string;
@@ -29,27 +75,29 @@ export interface PermissionState {
 interface UseChatStreamOptions {
   chatId: string;
   enabled?: boolean;
-  onStreamUpdate?: (stream: StreamState) => void;
+  onMessageUpdate?: (message: AssistantMessage) => void;
   onPermissionRequest?: (permission: PermissionState) => void;
   onError?: (error: string) => void;
 }
 
 interface UseChatStreamReturn {
-  stream: StreamState | null;
+  messages: Message[];
   permission: PermissionState | null;
   isConnected: boolean;
   error: string | null;
   reconnect: () => void;
+  /** Whether any assistant message is currently streaming */
+  isStreaming: boolean;
 }
 
 export function useChatStream({
   chatId,
   enabled = true,
-  onStreamUpdate,
+  onMessageUpdate,
   onPermissionRequest,
   onError,
 }: UseChatStreamOptions): UseChatStreamReturn {
-  const [stream, setStream] = useState<StreamState | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [permission, setPermission] = useState<PermissionState | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,10 +136,11 @@ export function useChatStream({
 
     eventSource.addEventListener("init", (event) => {
       try {
-        const data = JSON.parse(event.data);
-        if (data.stream) {
-          setStream(data.stream);
-        }
+        const data = JSON.parse(event.data) as {
+          messages: Message[];
+          permission: PermissionState | null;
+        };
+        setMessages(data.messages ?? []);
         if (data.permission) {
           setPermission(data.permission);
         }
@@ -100,13 +149,26 @@ export function useChatStream({
       }
     });
 
-    eventSource.addEventListener("stream", (event) => {
+    eventSource.addEventListener("message", (event) => {
       try {
-        const data = JSON.parse(event.data) as StreamState;
-        setStream(data);
-        onStreamUpdate?.(data);
+        const updatedMessage = JSON.parse(event.data) as AssistantMessage;
+        setMessages((prev) => {
+          const idx = prev.findIndex(
+            (m) => m.messageId === updatedMessage.messageId
+          );
+          if (idx >= 0) {
+            // Update existing message
+            const newMessages = [...prev];
+            newMessages[idx] = updatedMessage;
+            return newMessages;
+          } else {
+            // New message (shouldn't happen often, but handle it)
+            return [...prev, updatedMessage];
+          }
+        });
+        onMessageUpdate?.(updatedMessage);
       } catch (e) {
-        console.error("[useChatStream] Failed to parse stream event:", e);
+        console.error("[useChatStream] Failed to parse message event:", e);
       }
     });
 
@@ -151,7 +213,7 @@ export function useChatStream({
         setError("Connection lost. Please refresh the page.");
       }
     };
-  }, [chatId, enabled, cleanup, onStreamUpdate, onPermissionRequest, onError]);
+  }, [chatId, enabled, cleanup, onMessageUpdate, onPermissionRequest, onError]);
 
   const reconnect = useCallback(() => {
     reconnectAttemptsRef.current = 0;
@@ -163,11 +225,17 @@ export function useChatStream({
     return cleanup;
   }, [connect, cleanup]);
 
+  // Derived state: is any assistant message streaming?
+  const isStreaming = messages.some(
+    (m) => m.role === "assistant" && m.status === "streaming"
+  );
+
   return {
-    stream,
+    messages,
     permission,
     isConnected,
     error,
     reconnect,
+    isStreaming,
   };
 }

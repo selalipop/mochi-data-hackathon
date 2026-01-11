@@ -42,16 +42,31 @@ export interface HttpQueryRequest {
 
 /**
  * Callback payload types sent to Backend
+ * Block-aware: includes blockIndex to identify which block to update
+ * Uses full text + seq instead of deltas for ordering robustness
  */
 export interface StreamCallbackPayload {
   chatId: string;
   messageId: string;
   authToken: string;
-  type: "text" | "thinking" | "tool_start" | "tool_result";
-  content?: string;
+
+  // Block identification
+  blockIndex: number;
+  blockType: "text" | "thinking" | "tool_use" | "tool_result";
+
+  // Sequence number for ordering (per block)
+  // Backend should only accept updates where seq > maxSeqSeen
+  seq: number;
+
+  // For text/thinking: full accumulated text (not delta)
+  fullText?: string;
+
+  // For tool_use: full block data
   toolUseId?: string;
   toolName?: string;
   toolInput?: unknown;
+
+  // For tool_result: result data
   toolOutput?: unknown;
   isError?: boolean;
 }
@@ -101,18 +116,24 @@ export interface C1CallbackPayload {
 
 export interface TextEvent {
   type: "text";
+  block_index: number;
+  seq: number;
   content: string;
   message_id: string;
 }
 
 export interface ThinkingEvent {
   type: "thinking";
+  block_index: number;
+  seq: number;
   content: string;
   message_id: string;
 }
 
 export interface ToolStartEvent {
   type: "tool_start";
+  block_index: number;
+  seq: number;
   tool_use_id: string;
   tool: string;
   input: Record<string, unknown>;
@@ -121,6 +142,8 @@ export interface ToolStartEvent {
 
 export interface ToolResultEvent {
   type: "tool_result";
+  block_index: number;
+  seq: number;
   tool_use_id: string;
   output: unknown;
   is_error: boolean;

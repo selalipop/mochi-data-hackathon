@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Spinner } from "@heroui/react";
 import { orpc } from "@/lib/orpc/query";
 import { ChatView } from "@/ui/chat/ChatView";
+import { useChatStream } from "@/lib/chat/useChatStream";
 
 export const Route = createFileRoute("/_chat-layout/chats/$chatId")({
   component: ChatPage,
@@ -11,23 +12,22 @@ export const Route = createFileRoute("/_chat-layout/chats/$chatId")({
 function ChatPage() {
   const { chatId } = Route.useParams();
 
-  // Query the chat
-  const chatQuery = useQuery(orpc.chat.get.queryOptions({ input: { chatId } }));
-
-  // Query messages
-  const messagesQuery = useQuery(orpc.chat.getMessages.queryOptions({ input: { chatId } }));
+  // Query the chat metadata
+  const chatQuery = useQuery(
+    orpc.chat.get.queryOptions({ input: { chatId } })
+  );
 
   // Query the machine status
-  const machineQuery = useQuery(orpc.chat.getMachine.queryOptions({ input: { chatId } }));
+  const machineQuery = useQuery(
+    orpc.chat.getMachine.queryOptions({ input: { chatId } })
+  );
 
-  // Query the streaming state
-  const streamingQuery = useQuery({
-    ...orpc.chat.getStreamState.queryOptions({ input: { chatId } }),
-    refetchInterval: 1000, // Poll for updates while streaming
-  });
-
-  // Query pending permission requests
-  const permissionQuery = useQuery(orpc.chat.getPendingPermission.queryOptions({ input: { chatId } }));
+  // Use SSE for real-time message updates
+  const { messages, permission, isStreaming, isConnected, error } =
+    useChatStream({
+      chatId,
+      enabled: !!chatQuery.data, // Only connect after chat is loaded
+    });
 
   if (chatQuery.isLoading) {
     return (
@@ -58,13 +58,25 @@ function ChatPage() {
     );
   }
 
+  // Show SSE connection error if any
+  if (error && !isConnected) {
+    return (
+      <div className="flex h-full items-center justify-center px-4">
+        <div className="text-center">
+          <p className="text-danger">Connection error</p>
+          <p className="mt-2 text-sm text-muted">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <ChatView
       chat={chatQuery.data}
-      messages={messagesQuery.data ?? []}
+      messages={messages}
       machine={machineQuery.data ?? null}
-      streamingState={streamingQuery.data ?? null}
-      pendingPermission={permissionQuery.data ?? null}
+      isStreaming={isStreaming}
+      pendingPermission={permission}
     />
   );
 }

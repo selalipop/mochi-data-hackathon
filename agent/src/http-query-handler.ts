@@ -102,7 +102,7 @@ export class HttpQueryHandler {
       let sdkMessageCount = 0;
       for await (const sdkMessage of this.sdkClient.executeQuery(request.content)) {
         sdkMessageCount++;
-        console.log(`[HttpHandler] SDK message #${sdkMessageCount} type=${sdkMessage.type}`);
+        console.log(`[HttpHandler] SDK message #${sdkMessageCount}:`, JSON.stringify(sdkMessage));
         // Update session ID if we learn it
         const sessionId = this.sdkClient.getSessionId();
         if (sessionId && !this.state.sessionId) {
@@ -121,25 +121,31 @@ export class HttpQueryHandler {
             this.notebookDetector.checkForNotebook(event);
           }
 
-          // Send event to Convex via callback
+          // Send event to backend via callback (block-aware format)
           switch (event.type) {
             case "text":
               sender.sendStream(request.messageId, {
-                type: "text",
-                content: event.content,
+                blockIndex: event.block_index,
+                blockType: "text",
+                seq: event.seq,
+                fullText: event.content,
               });
               break;
 
             case "thinking":
               sender.sendStream(request.messageId, {
-                type: "thinking",
-                content: event.content,
+                blockIndex: event.block_index,
+                blockType: "thinking",
+                seq: event.seq,
+                fullText: event.content,
               });
               break;
 
             case "tool_start":
               sender.sendStream(request.messageId, {
-                type: "tool_start",
+                blockIndex: event.block_index,
+                blockType: "tool_use",
+                seq: event.seq,
                 toolUseId: event.tool_use_id,
                 toolName: event.tool,
                 toolInput: event.input,
@@ -148,7 +154,9 @@ export class HttpQueryHandler {
 
             case "tool_result":
               sender.sendStream(request.messageId, {
-                type: "tool_result",
+                blockIndex: event.block_index,
+                blockType: "tool_result",
+                seq: event.seq,
                 toolUseId: event.tool_use_id,
                 toolOutput: event.output,
                 isError: event.is_error,

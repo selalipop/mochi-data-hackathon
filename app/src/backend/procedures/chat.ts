@@ -5,11 +5,12 @@ import {
   User,
   Chat,
   Message,
+  UserMessage,
+  AssistantMessage,
+  AssistantStatus,
   Machine,
-  ChatStream,
   PermissionRequest,
   MachineState,
-  StreamStatus,
   PermissionStatus,
 } from "@/lib/mongo/models";
 import { serverEnv } from "@/lib/env";
@@ -232,19 +233,54 @@ export const chatProcedures = {
         .lean()
         .exec();
 
-      return messages.map((msg) => ({
-        id: msg._id.toString(),
-        messageId: msg.messageId,
-        role: msg.role as "user" | "assistant",
-        content: msg.content,
-        createdAt: msg.createdAt,
-      }));
+      return messages.map((msg) => {
+        const base = {
+          id: msg._id.toString(),
+          messageId: msg.messageId,
+          role: (msg as { role: string }).role as "user" | "assistant",
+          createdAt: msg.createdAt,
+        };
+
+        if (base.role === "user") {
+          return {
+            ...base,
+            content: (msg as { content: string }).content,
+          };
+        } else {
+          // Assistant message with blocks
+          const assistantMsg = msg as {
+            status: string;
+            blocks: Array<{
+              type: string;
+              text?: string;
+              thinking?: string;
+              id?: string;
+              name?: string;
+              input?: unknown;
+              tool_use_id?: string;
+              content?: unknown;
+              is_error?: boolean;
+            }>;
+            sessionId?: string;
+            costUsd?: number;
+            errorMessage?: string;
+          };
+          return {
+            ...base,
+            status: assistantMsg.status,
+            blocks: assistantMsg.blocks ?? [],
+            sessionId: assistantMsg.sessionId,
+            costUsd: assistantMsg.costUsd,
+            errorMessage: assistantMsg.errorMessage,
+          };
+        }
+      });
     }),
 
   /**
-   * Get streaming state for a chat
+   * Get the currently streaming assistant message for a chat (if any)
    */
-  getStreamState: base
+  getStreamingMessage: base
     .input(z.object({ chatId: z.string() }))
     .handler(async ({ input }) => {
       await ensureConnected();
@@ -258,30 +294,26 @@ export const chatProcedures = {
         throw new Error("Chat not found");
       }
 
-      const stream = await ChatStream.findOne({ chatId: input.chatId })
+      // Find the most recent streaming assistant message
+      const streamingMsg = await AssistantMessage.findOne({
+        chatId: input.chatId,
+        status: AssistantStatus.STREAMING,
+      })
+        .sort({ createdAt: -1 })
         .lean()
         .exec();
 
-      if (!stream) return null;
+      if (!streamingMsg) return null;
 
       return {
-        id: stream._id.toString(),
-        messageId: stream.messageId,
-        status: stream.status,
-        accumulatedText: stream.accumulatedText,
-        thinkingText: stream.thinkingText ?? undefined,
-        toolEvents: stream.toolEvents.map((event) => ({
-          type: event.type,
-          toolUseId: event.toolUseId,
-          toolName: event.toolName,
-          input: event.input,
-          output: event.output,
-          isError: event.isError ?? undefined,
-          timestamp: event.timestamp,
-        })),
-        c1Blocks: stream.c1Blocks,
-        errorMessage: stream.errorMessage ?? undefined,
-        updatedAt: stream.updatedAt,
+        id: streamingMsg._id.toString(),
+        messageId: streamingMsg.messageId,
+        status: streamingMsg.status,
+        blocks: streamingMsg.blocks ?? [],
+        sessionId: streamingMsg.sessionId,
+        costUsd: streamingMsg.costUsd,
+        errorMessage: streamingMsg.errorMessage,
+        updatedAt: streamingMsg.updatedAt,
       };
     }),
 
@@ -418,36 +450,29 @@ export const chatProcedures = {
         throw new Error("Machine is missing flyMachineId");
       }
 
-      const messageId = crypto.randomUUID();
-      log.info("chat.sendMessage: Generated messageId", { chatId: input.chatId, messageId });
+      const userMessageId = crypto.randomUUID();
+      const assistantMessageId = crypto.randomUUID();
+      log.info("chat.sendMessage: Generated messageIds", { chatId: input.chatId, userMessageId, assistantMessageId });
 
-      // Add user message
-      await Message.create({
+      // Create user message
+      await UserMessage.create({
         chatId: input.chatId,
-        messageId: `${messageId}-user`,
-        role: "user",
+        messageId: userMessageId,
         content: input.content,
       });
-      log.debug("chat.sendMessage: User message saved", { chatId: input.chatId, messageId });
+      log.debug("chat.sendMessage: User message saved", { chatId: input.chatId, userMessageId });
+
+      // Create assistant message placeholder (will be populated by stream callbacks)
+      await AssistantMessage.create({
+        chatId: input.chatId,
+        messageId: assistantMessageId,
+        status: AssistantStatus.STREAMING,
+        blocks: [],
+      });
+      log.debug("chat.sendMessage: Assistant message placeholder created", { chatId: input.chatId, assistantMessageId });
 
       // Update chat timestamp
       await Chat.findByIdAndUpdate(input.chatId, { updatedAt: new Date() });
-
-      // Initialize or reset stream state
-      await ChatStream.findOneAndUpdate(
-        { chatId: input.chatId },
-        {
-          messageId,
-          status: StreamStatus.STREAMING,
-          accumulatedText: "",
-          thinkingText: undefined,
-          toolEvents: [],
-          errorMessage: undefined,
-          updatedAt: new Date(),
-        },
-        { upsert: true }
-      );
-      log.debug("chat.sendMessage: Stream state initialized", { chatId: input.chatId, messageId });
 
       // Get base URL for callbacks
       const baseUrl =
@@ -459,7 +484,7 @@ export const chatProcedures = {
       const agentUrl = `https://${machine.flyAppName}.fly.dev/query`;
       log.info("chat.sendMessage: Sending to agent", {
         chatId: input.chatId,
-        messageId,
+        assistantMessageId,
         agentUrl,
         flyMachineId: machine.flyMachineId,
         callbackUrl: `${baseUrl}/api/v1/agent`,
@@ -475,7 +500,7 @@ export const chatProcedures = {
           },
           body: JSON.stringify({
             content: input.content,
-            messageId,
+            messageId: assistantMessageId,
             callbackUrl: `${baseUrl}/api/v1/agent`,
             authToken: machine.wsAuthToken,
             sessionId: machine.agentSessionId,
@@ -484,18 +509,18 @@ export const chatProcedures = {
 
         if (!response.ok) {
           const errorText = await response.text();
-          log.error("chat.sendMessage: Agent returned error", { chatId: input.chatId, messageId, status: response.status, errorText });
+          log.error("chat.sendMessage: Agent returned error", { chatId: input.chatId, assistantMessageId, status: response.status, errorText });
           throw new Error(`Agent error: ${response.status} ${errorText}`);
         }
 
-        log.info("chat.sendMessage: Agent accepted message", { chatId: input.chatId, messageId, status: response.status });
+        log.info("chat.sendMessage: Agent accepted message", { chatId: input.chatId, assistantMessageId, status: response.status });
       } catch (error) {
-        log.error("chat.sendMessage: Failed to reach agent", { chatId: input.chatId, messageId, error: error instanceof Error ? error.message : error });
-        // Update stream state to error
-        await ChatStream.findOneAndUpdate(
-          { chatId: input.chatId },
+        log.error("chat.sendMessage: Failed to reach agent", { chatId: input.chatId, assistantMessageId, error: error instanceof Error ? error.message : error });
+        // Update assistant message status to error
+        await AssistantMessage.findOneAndUpdate(
+          { messageId: assistantMessageId },
           {
-            status: StreamStatus.ERROR,
+            status: AssistantStatus.ERROR,
             errorMessage:
               error instanceof Error ? error.message : "Failed to reach agent",
           }
@@ -503,8 +528,8 @@ export const chatProcedures = {
         throw error;
       }
 
-      log.info("chat.sendMessage: Complete", { chatId: input.chatId, messageId });
-      return { messageId };
+      log.info("chat.sendMessage: Complete", { chatId: input.chatId, assistantMessageId });
+      return { messageId: assistantMessageId };
     }),
 
   /**
@@ -537,7 +562,6 @@ export const chatProcedures = {
         Chat.findByIdAndDelete(input.chatId),
         Message.deleteMany({ chatId: input.chatId }),
         Machine.deleteOne({ chatId: input.chatId }),
-        ChatStream.deleteOne({ chatId: input.chatId }),
         PermissionRequest.deleteMany({ chatId: input.chatId }),
       ]);
 

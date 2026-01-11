@@ -39,7 +39,7 @@ export class CallbackSender {
       ...payload,
     };
 
-    console.log(`[CallbackSender] sendStream: type=${payload.type}, messageId=${messageId}`);
+    console.log(`[CallbackSender] sendStream: blockType=${payload.blockType}, blockIndex=${payload.blockIndex}, seq=${payload.seq}, messageId=${messageId}`);
     this.enqueue(`${this.config.callbackUrl}/stream`, fullPayload);
   }
 

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Types } from "mongoose";
 import { ensureConnected } from "@/lib/mongo/connection";
-import { ChatStream, Machine, StreamStatus } from "@/lib/mongo/models";
+import { AssistantMessage, Machine } from "@/lib/mongo/models";
 import { serverLogger } from "@/lib/logger";
 
 const log = serverLogger.child({ module: "agent-stream" });
@@ -10,11 +9,24 @@ interface StreamPayload {
   chatId: string;
   messageId: string;
   authToken: string;
-  type: "text" | "thinking" | "tool_start" | "tool_result";
-  content?: string;
+
+  // Block identification
+  blockIndex: number;
+  blockType: "text" | "thinking" | "tool_use" | "tool_result";
+
+  // Sequence number for ordering (per block)
+  // Only accept updates where seq > maxSeqSeen
+  seq: number;
+
+  // For text/thinking: full accumulated text (not delta)
+  fullText?: string;
+
+  // For tool_use: full block data
   toolUseId?: string;
   toolName?: string;
   toolInput?: unknown;
+
+  // For tool_result: result data
   toolOutput?: unknown;
   isError?: boolean;
 }
@@ -28,9 +40,10 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
           log.debug("agent/stream: Received", {
             chatId: payload.chatId,
             messageId: payload.messageId,
-            type: payload.type,
-            toolName: payload.toolName,
-            contentLength: payload.content?.length,
+            blockType: payload.blockType,
+            blockIndex: payload.blockIndex,
+            seq: payload.seq,
+            fullTextLength: payload.fullText?.length,
           });
 
           await ensureConnected();
@@ -45,24 +58,87 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
             return new Response("Unauthorized", { status: 401 });
           }
 
-          // Convert string chatId to ObjectId for native driver queries
-          const chatObjectId = new Types.ObjectId(payload.chatId);
-
-          // Handle based on event type
-          switch (payload.type) {
+          // Use atomic aggregation pipeline to handle create-or-update without race conditions
+          // This ensures we don't create duplicate blocks when requests arrive out of order
+          switch (payload.blockType) {
             case "text": {
-              // Use native MongoDB driver for aggregation pipeline updates
-              await ChatStream.collection.updateOne(
-                { chatId: chatObjectId, messageId: payload.messageId },
+              await AssistantMessage.collection.updateOne(
+                { messageId: payload.messageId },
                 [
                   {
                     $set: {
-                      status: StreamStatus.STREAMING,
-                      accumulatedText: {
-                        $concat: [
-                          { $ifNull: ["$accumulatedText", ""] },
-                          payload.content || "",
-                        ],
+                      blocks: {
+                        $let: {
+                          vars: {
+                            currentBlocks: { $ifNull: ["$blocks", []] },
+                            targetIndex: payload.blockIndex,
+                            newSeq: payload.seq,
+                            newText: payload.fullText || "",
+                          },
+                          in: {
+                            $cond: {
+                              // If array already has element at targetIndex
+                              if: { $gt: [{ $size: "$$currentBlocks" }, "$$targetIndex"] },
+                              then: {
+                                // Map over array and update the target element if seq is higher
+                                $map: {
+                                  input: { $range: [0, { $size: "$$currentBlocks" }] },
+                                  as: "idx",
+                                  in: {
+                                    $cond: {
+                                      if: { $eq: ["$$idx", "$$targetIndex"] },
+                                      then: {
+                                        $cond: {
+                                          // Only update if new seq > existing seq
+                                          if: {
+                                            $gt: [
+                                              "$$newSeq",
+                                              {
+                                                $ifNull: [
+                                                  { $getField: { field: "seq", input: { $arrayElemAt: ["$$currentBlocks", "$$idx"] } } },
+                                                  -1,
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                          then: {
+                                            $mergeObjects: [
+                                              { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                              { text: "$$newText", seq: "$$newSeq" },
+                                            ],
+                                          },
+                                          else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                        },
+                                      },
+                                      else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                    },
+                                  },
+                                },
+                              },
+                              // Array doesn't have element at targetIndex - pad and add
+                              else: {
+                                $concatArrays: [
+                                  "$$currentBlocks",
+                                  // Pad with empty objects if needed
+                                  {
+                                    $map: {
+                                      input: {
+                                        $range: [
+                                          { $size: "$$currentBlocks" },
+                                          "$$targetIndex",
+                                        ],
+                                      },
+                                      as: "padIdx",
+                                      in: { type: "text", text: "", seq: -1 },
+                                    },
+                                  },
+                                  // Add the new block
+                                  [{ type: "text", text: "$$newText", seq: "$$newSeq" }],
+                                ],
+                              },
+                            },
+                          },
+                        },
                       },
                       updatedAt: new Date(),
                     },
@@ -73,17 +149,77 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
             }
 
             case "thinking": {
-              // Use native MongoDB driver for aggregation pipeline updates
-              await ChatStream.collection.updateOne(
-                { chatId: chatObjectId, messageId: payload.messageId },
+              await AssistantMessage.collection.updateOne(
+                { messageId: payload.messageId },
                 [
                   {
                     $set: {
-                      thinkingText: {
-                        $concat: [
-                          { $ifNull: ["$thinkingText", ""] },
-                          payload.content || "",
-                        ],
+                      blocks: {
+                        $let: {
+                          vars: {
+                            currentBlocks: { $ifNull: ["$blocks", []] },
+                            targetIndex: payload.blockIndex,
+                            newSeq: payload.seq,
+                            newThinking: payload.fullText || "",
+                          },
+                          in: {
+                            $cond: {
+                              if: { $gt: [{ $size: "$$currentBlocks" }, "$$targetIndex"] },
+                              then: {
+                                $map: {
+                                  input: { $range: [0, { $size: "$$currentBlocks" }] },
+                                  as: "idx",
+                                  in: {
+                                    $cond: {
+                                      if: { $eq: ["$$idx", "$$targetIndex"] },
+                                      then: {
+                                        $cond: {
+                                          if: {
+                                            $gt: [
+                                              "$$newSeq",
+                                              {
+                                                $ifNull: [
+                                                  { $getField: { field: "seq", input: { $arrayElemAt: ["$$currentBlocks", "$$idx"] } } },
+                                                  -1,
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                          then: {
+                                            $mergeObjects: [
+                                              { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                              { thinking: "$$newThinking", seq: "$$newSeq" },
+                                            ],
+                                          },
+                                          else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                        },
+                                      },
+                                      else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                    },
+                                  },
+                                },
+                              },
+                              else: {
+                                $concatArrays: [
+                                  "$$currentBlocks",
+                                  {
+                                    $map: {
+                                      input: {
+                                        $range: [
+                                          { $size: "$$currentBlocks" },
+                                          "$$targetIndex",
+                                        ],
+                                      },
+                                      as: "padIdx",
+                                      in: { type: "thinking", thinking: "", seq: -1 },
+                                    },
+                                  },
+                                  [{ type: "thinking", thinking: "$$newThinking", seq: "$$newSeq" }],
+                                ],
+                              },
+                            },
+                          },
+                        },
                       },
                       updatedAt: new Date(),
                     },
@@ -93,51 +229,133 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
               break;
             }
 
-            case "tool_start":
-              await ChatStream.findOneAndUpdate(
-                { chatId: payload.chatId, messageId: payload.messageId },
-                {
-                  $push: {
-                    toolEvents: {
-                      type: "start",
-                      toolUseId: payload.toolUseId,
-                      toolName: payload.toolName,
-                      input: payload.toolInput,
-                      timestamp: new Date(),
+            case "tool_use": {
+              // Tool use blocks - use same atomic pattern
+              await AssistantMessage.collection.updateOne(
+                { messageId: payload.messageId },
+                [
+                  {
+                    $set: {
+                      blocks: {
+                        $let: {
+                          vars: {
+                            currentBlocks: { $ifNull: ["$blocks", []] },
+                            targetIndex: payload.blockIndex,
+                          },
+                          in: {
+                            $cond: {
+                              if: { $gt: [{ $size: "$$currentBlocks" }, "$$targetIndex"] },
+                              // Block exists - don't overwrite (tool_use is sent once)
+                              then: "$$currentBlocks",
+                              else: {
+                                $concatArrays: [
+                                  "$$currentBlocks",
+                                  {
+                                    $map: {
+                                      input: {
+                                        $range: [
+                                          { $size: "$$currentBlocks" },
+                                          "$$targetIndex",
+                                        ],
+                                      },
+                                      as: "padIdx",
+                                      in: { type: "text", text: "", seq: -1 },
+                                    },
+                                  },
+                                  [
+                                    {
+                                      type: "tool_use",
+                                      id: payload.toolUseId,
+                                      name: payload.toolName,
+                                      input: payload.toolInput,
+                                      seq: payload.seq,
+                                    },
+                                  ],
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                      updatedAt: new Date(),
                     },
                   },
-                  $set: { updatedAt: new Date() },
-                }
+                ]
               );
               break;
+            }
 
-            case "tool_result":
-              await ChatStream.findOneAndUpdate(
-                { chatId: payload.chatId, messageId: payload.messageId },
-                {
-                  $push: {
-                    toolEvents: {
-                      type: "result",
-                      toolUseId: payload.toolUseId,
-                      toolName: payload.toolName || "",
-                      output: payload.toolOutput,
-                      isError: payload.isError,
-                      timestamp: new Date(),
+            case "tool_result": {
+              // Tool result blocks - use same atomic pattern
+              await AssistantMessage.collection.updateOne(
+                { messageId: payload.messageId },
+                [
+                  {
+                    $set: {
+                      blocks: {
+                        $let: {
+                          vars: {
+                            currentBlocks: { $ifNull: ["$blocks", []] },
+                            targetIndex: payload.blockIndex,
+                          },
+                          in: {
+                            $cond: {
+                              if: { $gt: [{ $size: "$$currentBlocks" }, "$$targetIndex"] },
+                              then: "$$currentBlocks",
+                              else: {
+                                $concatArrays: [
+                                  "$$currentBlocks",
+                                  {
+                                    $map: {
+                                      input: {
+                                        $range: [
+                                          { $size: "$$currentBlocks" },
+                                          "$$targetIndex",
+                                        ],
+                                      },
+                                      as: "padIdx",
+                                      in: { type: "text", text: "", seq: -1 },
+                                    },
+                                  },
+                                  [
+                                    {
+                                      type: "tool_result",
+                                      tool_use_id: payload.toolUseId,
+                                      content: payload.toolOutput,
+                                      is_error: payload.isError ?? false,
+                                      seq: payload.seq,
+                                    },
+                                  ],
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                      updatedAt: new Date(),
                     },
                   },
-                  $set: { updatedAt: new Date() },
-                }
+                ]
               );
               break;
+            }
           }
 
-          log.debug("agent/stream: Success", { chatId: payload.chatId, messageId: payload.messageId, type: payload.type });
+          log.debug("agent/stream: Success", {
+            chatId: payload.chatId,
+            messageId: payload.messageId,
+            blockType: payload.blockType,
+            blockIndex: payload.blockIndex,
+            seq: payload.seq,
+          });
           return new Response(JSON.stringify({ success: true }), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
         } catch (error) {
-          log.error("agent/stream: Error", { error: error instanceof Error ? error.message : error });
+          log.error("agent/stream: Error", {
+            error: error instanceof Error ? error.message : error,
+          });
           console.error("[Agent Stream] Error:", error);
           return new Response(
             JSON.stringify({

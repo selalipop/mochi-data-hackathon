@@ -1,20 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getMongoConnection } from "@/lib/mongo/connection";
-import { ChatStream, Chat, PermissionRequest } from "@/lib/mongo/models";
+import {
+  Chat,
+  Message,
+  AssistantMessage,
+  PermissionRequest,
+} from "@/lib/mongo/models";
 import mongoose from "mongoose";
 
 export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
   server: {
     handlers: {
-      GET: async ({ request, params }) => {
+      GET: async ({ params }) => {
         const { chatId } = params;
 
-        // Get userId from auth header or cookie
         // For now, we'll skip auth validation on SSE - the chat ID is already validated client-side
         // In production, you'd want to validate the user owns this chat
 
         const encoder = new TextEncoder();
-        let changeStream: mongoose.mongo.ChangeStream | null = null;
+        let messageChangeStream: mongoose.mongo.ChangeStream | null = null;
+        let permissionChangeStream: mongoose.mongo.ChangeStream | null = null;
         let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
 
         const stream = new ReadableStream({
@@ -34,10 +39,46 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                 return;
               }
 
-              // Send initial state
-              const initialStream = await ChatStream.findOne({ chatId })
+              // Send initial messages
+              const messages = await Message.find({ chatId })
+                .sort({ createdAt: 1 })
                 .lean()
                 .exec();
+
+              const formattedMessages = messages.map((msg) => {
+                const base = {
+                  id: msg._id.toString(),
+                  messageId: msg.messageId,
+                  role: (msg as { role: string }).role,
+                  createdAt: msg.createdAt,
+                };
+
+                if (base.role === "user") {
+                  return {
+                    ...base,
+                    content: (msg as { content: string }).content,
+                  };
+                } else {
+                  // Assistant message
+                  const assistantMsg = msg as {
+                    status: string;
+                    blocks: unknown[];
+                    sessionId?: string;
+                    costUsd?: number;
+                    errorMessage?: string;
+                  };
+                  return {
+                    ...base,
+                    status: assistantMsg.status,
+                    blocks: assistantMsg.blocks ?? [],
+                    sessionId: assistantMsg.sessionId,
+                    costUsd: assistantMsg.costUsd,
+                    errorMessage: assistantMsg.errorMessage,
+                  };
+                }
+              });
+
+              // Check for pending permission
               const initialPermission = await PermissionRequest.findOne({
                 chatId,
                 status: "pending",
@@ -48,17 +89,7 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
               controller.enqueue(
                 encoder.encode(
                   `event: init\ndata: ${JSON.stringify({
-                    stream: initialStream
-                      ? {
-                          messageId: initialStream.messageId,
-                          status: initialStream.status,
-                          accumulatedText: initialStream.accumulatedText,
-                          thinkingText: initialStream.thinkingText,
-                          toolEvents: initialStream.toolEvents,
-                          c1Blocks: initialStream.c1Blocks,
-                          errorMessage: initialStream.errorMessage,
-                        }
-                      : null,
+                    messages: formattedMessages,
                     permission: initialPermission
                       ? {
                           requestId: initialPermission.requestId,
@@ -70,14 +101,14 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                 )
               );
 
-              // Set up change stream for ChatStream collection
+              // Set up change stream for Message collection (only assistant messages)
               const chatObjectId = new mongoose.Types.ObjectId(chatId);
-              changeStream = ChatStream.watch(
+              messageChangeStream = AssistantMessage.watch(
                 [{ $match: { "fullDocument.chatId": chatObjectId } }],
                 { fullDocument: "updateLookup" }
               );
 
-              changeStream.on("change", (change) => {
+              messageChangeStream.on("change", (change) => {
                 if (
                   change.operationType === "update" ||
                   change.operationType === "insert" ||
@@ -87,14 +118,16 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                   if (doc) {
                     controller.enqueue(
                       encoder.encode(
-                        `event: stream\ndata: ${JSON.stringify({
+                        `event: message\ndata: ${JSON.stringify({
+                          id: doc._id.toString(),
                           messageId: doc.messageId,
+                          role: "assistant",
                           status: doc.status,
-                          accumulatedText: doc.accumulatedText,
-                          thinkingText: doc.thinkingText,
-                          toolEvents: doc.toolEvents,
-                          c1Blocks: doc.c1Blocks,
+                          blocks: doc.blocks ?? [],
+                          sessionId: doc.sessionId,
+                          costUsd: doc.costUsd,
                           errorMessage: doc.errorMessage,
+                          updatedAt: doc.updatedAt,
                         })}\n\n`
                       )
                     );
@@ -102,8 +135,8 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                 }
               });
 
-              changeStream.on("error", (error) => {
-                console.error("[SSE] Change stream error:", error);
+              messageChangeStream.on("error", (error) => {
+                console.error("[SSE] Message change stream error:", error);
                 controller.enqueue(
                   encoder.encode(
                     `event: error\ndata: ${JSON.stringify({ error: "Stream error" })}\n\n`
@@ -112,12 +145,12 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
               });
 
               // Also watch for permission request changes
-              const permissionStream = PermissionRequest.watch(
+              permissionChangeStream = PermissionRequest.watch(
                 [{ $match: { "fullDocument.chatId": chatObjectId } }],
                 { fullDocument: "updateLookup" }
               );
 
-              permissionStream.on("change", (change) => {
+              permissionChangeStream.on("change", (change) => {
                 if (
                   change.operationType === "update" ||
                   change.operationType === "insert"
@@ -162,8 +195,11 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
           },
 
           cancel() {
-            if (changeStream) {
-              changeStream.close().catch(console.error);
+            if (messageChangeStream) {
+              messageChangeStream.close().catch(console.error);
+            }
+            if (permissionChangeStream) {
+              permissionChangeStream.close().catch(console.error);
             }
             if (keepAliveInterval) {
               clearInterval(keepAliveInterval);

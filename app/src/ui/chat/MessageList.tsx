@@ -1,12 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { MessageItem } from "./MessageItem";
-
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: number;
-}
+import type { Message } from "@/lib/chat/useChatStream";
 
 interface MessageListProps {
   messages: Message[];
@@ -27,7 +21,9 @@ export function MessageList({ messages, children }: MessageListProps) {
         {messages.length === 0 && !children ? (
           <div className="flex h-full items-center justify-center py-12 text-center">
             <div>
-              <p className="text-lg font-medium text-foreground">Start a conversation</p>
+              <p className="text-lg font-medium text-foreground">
+                Start a conversation
+              </p>
               <p className="mt-2 text-muted">
                 Send a message to begin chatting with your data agent.
               </p>

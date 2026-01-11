@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ensureConnected } from "@/lib/mongo/connection";
-import { ChatStream, Machine, StreamStatus } from "@/lib/mongo/models";
+import { AssistantMessage, Machine } from "@/lib/mongo/models";
 import { serverLogger } from "@/lib/logger";
 
 const log = serverLogger.child({ module: "agent-c1-stream" });
@@ -39,53 +39,52 @@ export const Route = createFileRoute("/api/v1/agent/c1-stream")({
             .exec();
 
           if (!machine || machine.wsAuthToken !== payload.authToken) {
-            log.warn("agent/c1-stream: Unauthorized", { chatId: payload.chatId });
+            log.warn("agent/c1-stream: Unauthorized", {
+              chatId: payload.chatId,
+            });
             return new Response("Unauthorized", { status: 401 });
           }
 
           switch (payload.type) {
             case "c1_start":
               // Create new C1 block with isPending=true
-              await ChatStream.findOneAndUpdate(
-                { chatId: payload.chatId, messageId: payload.messageId },
+              await AssistantMessage.updateOne(
+                { messageId: payload.messageId },
                 {
                   $push: {
-                    c1Blocks: {
+                    blocks: {
+                      type: "c1",
                       blockId: payload.blockId,
                       prompt: payload.prompt,
                       dsl: "",
                       isPending: true,
                       isError: false,
-                      createdAt: new Date(),
                     },
                   },
-                  $set: {
-                    status: StreamStatus.STREAMING,
-                    updatedAt: new Date(),
-                  },
-                },
-                { upsert: true }
+                  $set: { updatedAt: new Date() },
+                }
               );
               break;
 
             case "c1_chunk":
               // Append DSL chunk to specific block using aggregation pipeline
-              await ChatStream.updateOne(
+              await AssistantMessage.collection.updateOne(
                 {
-                  chatId: payload.chatId,
                   messageId: payload.messageId,
-                  "c1Blocks.blockId": payload.blockId,
+                  "blocks.blockId": payload.blockId,
                 },
                 [
                   {
                     $set: {
-                      c1Blocks: {
+                      blocks: {
                         $map: {
-                          input: "$c1Blocks",
+                          input: "$blocks",
                           as: "block",
                           in: {
                             $cond: {
-                              if: { $eq: ["$$block.blockId", payload.blockId] },
+                              if: {
+                                $eq: ["$$block.blockId", payload.blockId],
+                              },
                               then: {
                                 $mergeObjects: [
                                   "$$block",
@@ -113,17 +112,15 @@ export const Route = createFileRoute("/api/v1/agent/c1-stream")({
 
             case "c1_complete":
               // Mark block as complete with final DSL
-              await ChatStream.updateOne(
+              await AssistantMessage.updateOne(
                 {
-                  chatId: payload.chatId,
                   messageId: payload.messageId,
-                  "c1Blocks.blockId": payload.blockId,
+                  "blocks.blockId": payload.blockId,
                 },
                 {
                   $set: {
-                    "c1Blocks.$.isPending": false,
-                    "c1Blocks.$.dsl": payload.fullDsl,
-                    "c1Blocks.$.completedAt": new Date(),
+                    "blocks.$.isPending": false,
+                    "blocks.$.dsl": payload.fullDsl,
                     updatedAt: new Date(),
                   },
                 }
@@ -132,17 +129,15 @@ export const Route = createFileRoute("/api/v1/agent/c1-stream")({
 
             case "c1_error":
               // Mark block as error
-              await ChatStream.updateOne(
+              await AssistantMessage.updateOne(
                 {
-                  chatId: payload.chatId,
                   messageId: payload.messageId,
-                  "c1Blocks.blockId": payload.blockId,
+                  "blocks.blockId": payload.blockId,
                 },
                 {
                   $set: {
-                    "c1Blocks.$.isPending": false,
-                    "c1Blocks.$.isError": true,
-                    "c1Blocks.$.errorMessage": payload.error,
+                    "blocks.$.isPending": false,
+                    "blocks.$.isError": true,
                     updatedAt: new Date(),
                   },
                 }
@@ -150,13 +145,20 @@ export const Route = createFileRoute("/api/v1/agent/c1-stream")({
               break;
           }
 
-          log.debug("agent/c1-stream: Success", { chatId: payload.chatId, messageId: payload.messageId, type: payload.type, blockId: payload.blockId });
+          log.debug("agent/c1-stream: Success", {
+            chatId: payload.chatId,
+            messageId: payload.messageId,
+            type: payload.type,
+            blockId: payload.blockId,
+          });
           return new Response(JSON.stringify({ success: true }), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
         } catch (error) {
-          log.error("agent/c1-stream: Error", { error: error instanceof Error ? error.message : error });
+          log.error("agent/c1-stream: Error", {
+            error: error instanceof Error ? error.message : error,
+          });
           console.error("[Agent C1 Stream] Error:", error);
           return new Response(
             JSON.stringify({

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ensureConnected } from "@/lib/mongo/connection";
-import { ChatStream, Machine, StreamStatus } from "@/lib/mongo/models";
+import { AssistantMessage, AssistantStatus, Machine } from "@/lib/mongo/models";
 import { serverLogger } from "@/lib/logger";
 
 const log = serverLogger.child({ module: "agent-error" });
@@ -38,23 +38,28 @@ export const Route = createFileRoute("/api/v1/agent/error")({
             return new Response("Unauthorized", { status: 401 });
           }
 
-          // Update stream status to error
-          await ChatStream.findOneAndUpdate(
-            { chatId: payload.chatId, messageId: payload.messageId },
+          // Update assistant message status to error
+          await AssistantMessage.findOneAndUpdate(
+            { messageId: payload.messageId },
             {
-              status: StreamStatus.ERROR,
+              status: AssistantStatus.ERROR,
               errorMessage: payload.error,
               updatedAt: new Date(),
             }
           );
-          log.info("agent/error: Stream status updated to error", { chatId: payload.chatId, messageId: payload.messageId });
+          log.info("agent/error: Message status updated to error", {
+            chatId: payload.chatId,
+            messageId: payload.messageId,
+          });
 
           return new Response(JSON.stringify({ success: true }), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });
         } catch (error) {
-          log.error("agent/error: Callback handler error", { error: error instanceof Error ? error.message : error });
+          log.error("agent/error: Callback handler error", {
+            error: error instanceof Error ? error.message : error,
+          });
           console.error("[Agent Error Callback] Error:", error);
           return new Response(
             JSON.stringify({

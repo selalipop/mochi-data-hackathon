@@ -1,6 +1,11 @@
 export { User } from "./User";
 export { Chat } from "./Chat";
-export { Message } from "./Message";
+export {
+  Message,
+  UserMessage,
+  AssistantMessage,
+  AssistantStatus,
+} from "./Message";
+export type { ContentBlockType } from "./Message";
 export { Machine, MachineState } from "./Machine";
-export { ChatStream, StreamStatus } from "./ChatStream";
 export { PermissionRequest, PermissionStatus } from "./PermissionRequest";

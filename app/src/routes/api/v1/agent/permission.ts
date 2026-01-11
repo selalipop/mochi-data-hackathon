@@ -1,10 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ensureConnected } from "@/lib/mongo/connection";
 import {
-  ChatStream,
   Machine,
   PermissionRequest,
-  StreamStatus,
   PermissionStatus,
 } from "@/lib/mongo/models";
 import { serverLogger } from "@/lib/logger";
@@ -41,11 +39,15 @@ export const Route = createFileRoute("/api/v1/agent/permission")({
             .exec();
 
           if (!machine || machine.wsAuthToken !== payload.authToken) {
-            log.warn("agent/permission: Unauthorized", { chatId: payload.chatId });
+            log.warn("agent/permission: Unauthorized", {
+              chatId: payload.chatId,
+            });
             return new Response("Unauthorized", { status: 401 });
           }
 
           // Create permission request
+          // Note: The SSE endpoint watches PermissionRequest for changes,
+          // so the UI will be notified automatically
           await PermissionRequest.create({
             chatId: payload.chatId,
             messageId: payload.messageId,
@@ -54,17 +56,7 @@ export const Route = createFileRoute("/api/v1/agent/permission")({
             toolInput: payload.toolInput,
             status: PermissionStatus.PENDING,
           });
-          log.debug("agent/permission: Permission request created", { requestId: payload.requestId });
-
-          // Update stream status to awaiting permission
-          await ChatStream.findOneAndUpdate(
-            { chatId: payload.chatId, messageId: payload.messageId },
-            {
-              status: StreamStatus.AWAITING_PERMISSION,
-              updatedAt: new Date(),
-            }
-          );
-          log.info("agent/permission: Stream status updated to awaiting_permission", {
+          log.info("agent/permission: Permission request created", {
             chatId: payload.chatId,
             messageId: payload.messageId,
             requestId: payload.requestId,
@@ -76,7 +68,9 @@ export const Route = createFileRoute("/api/v1/agent/permission")({
             headers: { "Content-Type": "application/json" },
           });
         } catch (error) {
-          log.error("agent/permission: Error", { error: error instanceof Error ? error.message : error });
+          log.error("agent/permission: Error", {
+            error: error instanceof Error ? error.message : error,
+          });
           console.error("[Agent Permission] Error:", error);
           return new Response(
             JSON.stringify({

@@ -4,8 +4,8 @@ import { ChatHeader } from "./ChatHeader";
 import { MessageList } from "./MessageList";
 import { MessageInput } from "./MessageInput";
 import { MachineStatus } from "./MachineStatus";
-import { StreamingMessage } from "./StreamingMessage";
 import { PermissionModal } from "./PermissionModal";
+import type { Message, PermissionState } from "@/lib/chat/useChatStream";
 
 interface Chat {
   id: string;
@@ -14,41 +14,11 @@ interface Chat {
   updatedAt: Date;
 }
 
-interface Message {
-  id: string;
-  messageId: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: Date;
-}
-
 interface Machine {
   id: string;
   state: string;
   flyMachineId?: string | null;
   errorMessage?: string | null;
-}
-
-interface ToolEvent {
-  type: string;
-  toolUseId: string;
-  toolName: string;
-  input?: unknown;
-  output?: unknown;
-  isError?: boolean;
-  timestamp?: Date | number;
-}
-
-interface StreamingState {
-  id: string;
-  messageId: string;
-  status: string;
-  accumulatedText: string;
-  thinkingText?: string | null;
-  toolEvents: ToolEvent[];
-  c1Blocks?: unknown[];
-  errorMessage?: string | null;
-  updatedAt: Date;
 }
 
 interface PermissionRequest {
@@ -63,15 +33,15 @@ interface ChatViewProps {
   chat: Chat;
   messages: Message[];
   machine: Machine | null;
-  streamingState: StreamingState | null;
-  pendingPermission: PermissionRequest | null;
+  isStreaming: boolean;
+  pendingPermission: PermissionRequest | PermissionState | null;
 }
 
 export function ChatView({
   chat,
   messages,
   machine,
-  streamingState,
+  isStreaming,
   pendingPermission,
 }: ChatViewProps) {
   const sendMessageMutation = useMutation({
@@ -79,8 +49,6 @@ export function ChatView({
   });
 
   const isReady = machine?.state === "started";
-  const isStreaming = streamingState?.status === "streaming";
-  const isAwaitingPermission = streamingState?.status === "awaiting_permission";
 
   const handleSend = (content: string) => {
     if (!isReady) return;
@@ -90,27 +58,25 @@ export function ChatView({
     });
   };
 
-  // Convert messages to the format MessageList expects
-  const formattedMessages = messages.map((msg) => ({
-    id: msg.id,
-    role: msg.role,
-    content: msg.content,
-    createdAt: msg.createdAt.getTime(),
-  }));
+  // Convert PermissionState to PermissionRequest format for the modal
+  const permissionForModal = pendingPermission
+    ? {
+        id: "id" in pendingPermission ? pendingPermission.id : "",
+        requestId: pendingPermission.requestId,
+        toolName: pendingPermission.toolName,
+        toolInput: pendingPermission.toolInput,
+        createdAt:
+          "createdAt" in pendingPermission
+            ? pendingPermission.createdAt
+            : new Date(),
+      }
+    : null;
 
   return (
     <div className="flex h-full flex-col" data-testid="chat-view">
       <ChatHeader title={chat.title ?? "New Chat"} chatId={chat.id} />
 
-      <MessageList messages={formattedMessages}>
-        {/* Show streaming message while streaming */}
-        {(isStreaming || isAwaitingPermission) && streamingState && (
-          <StreamingMessage
-            state={streamingState}
-            data-streaming={isStreaming ? "true" : "false"}
-          />
-        )}
-      </MessageList>
+      <MessageList messages={messages} />
 
       {/* Machine status indicator */}
       {machine && machine.state !== "started" && (
@@ -119,16 +85,13 @@ export function ChatView({
 
       <MessageInput
         onSend={handleSend}
-        disabled={!isReady || isStreaming || isAwaitingPermission}
+        disabled={!isReady || isStreaming}
         isLoading={sendMessageMutation.isPending}
       />
 
       {/* Permission modal */}
-      {pendingPermission && (
-        <PermissionModal
-          request={pendingPermission}
-          chatId={chat.id}
-        />
+      {permissionForModal && (
+        <PermissionModal request={permissionForModal} chatId={chat.id} />
       )}
     </div>
   );
