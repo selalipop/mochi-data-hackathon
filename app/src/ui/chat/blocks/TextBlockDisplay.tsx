@@ -1,4 +1,5 @@
 import type { TextBlock } from "@/lib/chat/useChatStream";
+import { Streamdown } from "streamdown";
 
 interface TextBlockDisplayProps {
   block: TextBlock;
@@ -7,11 +8,10 @@ interface TextBlockDisplayProps {
 
 export function TextBlockDisplay({ block, isComplete }: TextBlockDisplayProps) {
   return (
-    <div className="whitespace-pre-wrap text-sm leading-relaxed">
-      {block.text}
-      {!isComplete && (
-        <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-current" />
-      )}
+    <div className="text-sm leading-relaxed">
+      <Streamdown isAnimating={!isComplete}>
+        {block.text}
+      </Streamdown>
     </div>
   );
 }
