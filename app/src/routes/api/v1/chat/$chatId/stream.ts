@@ -5,6 +5,7 @@ import {
   Message,
   AssistantMessage,
   PermissionRequest,
+  Dashboard,
 } from "@/lib/mongo/models";
 import mongoose from "mongoose";
 
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
         const encoder = new TextEncoder();
         let messageChangeStream: mongoose.mongo.ChangeStream | null = null;
         let permissionChangeStream: mongoose.mongo.ChangeStream | null = null;
+        let dashboardChangeStream: mongoose.mongo.ChangeStream | null = null;
         let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
 
         const stream = new ReadableStream({
@@ -86,6 +88,22 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                 .lean()
                 .exec();
 
+              // Get initial dashboards
+              const initialDashboards = await Dashboard.find({ chatId })
+                .sort({ createdAt: -1 })
+                .lean()
+                .exec();
+
+              const formattedDashboards = initialDashboards.map((d) => ({
+                id: d._id.toString(),
+                name: d.name,
+                displayName: d.displayName,
+                notebookPath: d.notebookPath,
+                status: d.status,
+                errorMessage: d.errorMessage,
+                createdAt: d.createdAt,
+              }));
+
               controller.enqueue(
                 encoder.encode(
                   `event: init\ndata: ${JSON.stringify({
@@ -97,6 +115,7 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                           toolInput: initialPermission.toolInput,
                         }
                       : null,
+                    dashboards: formattedDashboards,
                   })}\n\n`
                 )
               );
@@ -171,6 +190,37 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
                 }
               });
 
+              // Watch for dashboard changes
+              dashboardChangeStream = Dashboard.watch(
+                [{ $match: { "fullDocument.chatId": chatObjectId } }],
+                { fullDocument: "updateLookup" }
+              );
+
+              dashboardChangeStream.on("change", (change) => {
+                if (
+                  change.operationType === "update" ||
+                  change.operationType === "insert"
+                ) {
+                  const doc = change.fullDocument;
+                  if (doc) {
+                    controller.enqueue(
+                      encoder.encode(
+                        `event: dashboard\ndata: ${JSON.stringify({
+                          id: doc._id.toString(),
+                          name: doc.name,
+                          displayName: doc.displayName,
+                          notebookPath: doc.notebookPath,
+                          status: doc.status,
+                          errorMessage: doc.errorMessage,
+                          createdAt: doc.createdAt,
+                          updatedAt: doc.updatedAt,
+                        })}\n\n`
+                      )
+                    );
+                  }
+                }
+              });
+
               // Keep-alive ping every 30 seconds
               keepAliveInterval = setInterval(() => {
                 try {
@@ -200,6 +250,9 @@ export const Route = createFileRoute("/api/v1/chat/$chatId/stream")({
             }
             if (permissionChangeStream) {
               permissionChangeStream.close().catch(console.error);
+            }
+            if (dashboardChangeStream) {
+              dashboardChangeStream.close().catch(console.error);
             }
             if (keepAliveInterval) {
               clearInterval(keepAliveInterval);

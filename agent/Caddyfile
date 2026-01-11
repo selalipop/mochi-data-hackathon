@@ -1,0 +1,22 @@
+# Caddy reverse proxy configuration
+# Routes /dashboard/* to marimo server
+# Routes everything else to the agent
+
+:9000 {
+    # Health check for marimo (used by proxy route)
+    handle /marimo-health {
+        reverse_proxy localhost:8080 {
+            rewrite /health
+        }
+    }
+
+    # Route dashboard requests to marimo
+    handle /dashboard/* {
+        reverse_proxy localhost:8080
+    }
+
+    # Route all other requests to agent (including /health)
+    handle {
+        reverse_proxy localhost:9001
+    }
+}

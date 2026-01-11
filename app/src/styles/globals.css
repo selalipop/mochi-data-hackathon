@@ -54,6 +54,9 @@
     /* Spacing scale */
     --spacing: 0.25rem;
 
+    /* Component heights */
+    --header-height: 3.5rem;
+
     /* Border */
     --border-width: 0px;
     --field-border-width: 1px;
@@ -230,5 +233,5 @@
   --color-chart-8: var(--chart-8);
   --font-sans: var(--font-mabry);
   --font-mono: var(--font-soehne-mono);
-  
+  --spacing-header: var(--header-height);
 }

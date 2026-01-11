@@ -23,7 +23,7 @@ function ChatPage() {
   );
 
   // Use SSE for real-time message updates
-  const { messages, permission, isStreaming, isConnected, error } =
+  const { messages, permission, dashboards, isStreaming, isConnected, error } =
     useChatStream({
       chatId,
       enabled: !!chatQuery.data, // Only connect after chat is loaded
@@ -74,6 +74,7 @@ function ChatPage() {
     <ChatView
       chat={chatQuery.data}
       messages={messages}
+      dashboards={dashboards}
       machine={machineQuery.data ?? null}
       isStreaming={isStreaming}
       pendingPermission={permission}

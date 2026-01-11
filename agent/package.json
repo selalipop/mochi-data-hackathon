@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.1.0"
+    "@anthropic-ai/claude-agent-sdk": "^0.2.4",
+    "partial-json": "^0.1.7"
   },
   "devDependencies": {
     "@types/bun": "latest",

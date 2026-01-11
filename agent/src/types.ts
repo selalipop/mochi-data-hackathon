@@ -19,6 +19,7 @@ export interface SessionState {
 export interface AgentConfig {
   workspaceDir: string;
   notebooksDir: string;
+  dashboardsDir: string;
   dataDir: string;
   allowedTools: string[];
   model?: string;
@@ -108,6 +109,32 @@ export interface C1CallbackPayload {
   chunk?: string;
   fullDsl?: string;
   error?: string;
+}
+
+export interface DashboardCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  name: string;
+  displayName?: string;
+  notebookPath: string;
+  status: "created" | "error";
+  errorMessage?: string;
+}
+
+export interface ArtifactCallbackPayload {
+  chatId: string;
+  messageId: string;
+  authToken: string;
+  artifactId: string;
+  fileName: string;
+  displayName?: string;
+  mimeType?: string;
+  fileSizeBytes?: number;
+  contentBase64?: string;
+  sourcePath: string;
+  status: "created" | "error";
+  errorMessage?: string;
 }
 
 // ============================================

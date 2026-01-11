@@ -72,17 +72,30 @@ export interface PermissionState {
   status?: "pending" | "approved" | "denied";
 }
 
+export interface Dashboard {
+  id: string;
+  name: string;
+  displayName?: string;
+  notebookPath: string;
+  status: "created" | "error";
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 interface UseChatStreamOptions {
   chatId: string;
   enabled?: boolean;
   onMessageUpdate?: (message: AssistantMessage) => void;
   onPermissionRequest?: (permission: PermissionState) => void;
+  onDashboardUpdate?: (dashboard: Dashboard) => void;
   onError?: (error: string) => void;
 }
 
 interface UseChatStreamReturn {
   messages: Message[];
   permission: PermissionState | null;
+  dashboards: Dashboard[];
   isConnected: boolean;
   error: string | null;
   reconnect: () => void;
@@ -95,10 +108,12 @@ export function useChatStream({
   enabled = true,
   onMessageUpdate,
   onPermissionRequest,
+  onDashboardUpdate,
   onError,
 }: UseChatStreamOptions): UseChatStreamReturn {
   const [messages, setMessages] = useState<Message[]>([]);
   const [permission, setPermission] = useState<PermissionState | null>(null);
+  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -139,11 +154,13 @@ export function useChatStream({
         const data = JSON.parse(event.data) as {
           messages: Message[];
           permission: PermissionState | null;
+          dashboards: Dashboard[];
         };
         setMessages(data.messages ?? []);
         if (data.permission) {
           setPermission(data.permission);
         }
+        setDashboards(data.dashboards ?? []);
       } catch (e) {
         console.error("[useChatStream] Failed to parse init event:", e);
       }
@@ -187,6 +204,27 @@ export function useChatStream({
       }
     });
 
+    eventSource.addEventListener("dashboard", (event) => {
+      try {
+        const dashboard = JSON.parse(event.data) as Dashboard;
+        setDashboards((prev) => {
+          const idx = prev.findIndex((d) => d.name === dashboard.name);
+          if (idx >= 0) {
+            // Update existing dashboard
+            const newDashboards = [...prev];
+            newDashboards[idx] = dashboard;
+            return newDashboards;
+          } else {
+            // New dashboard - add to front (most recent)
+            return [dashboard, ...prev];
+          }
+        });
+        onDashboardUpdate?.(dashboard);
+      } catch (e) {
+        console.error("[useChatStream] Failed to parse dashboard event:", e);
+      }
+    });
+
     eventSource.addEventListener("error", (event) => {
       try {
         const data = JSON.parse((event as MessageEvent).data);
@@ -213,7 +251,7 @@ export function useChatStream({
         setError("Connection lost. Please refresh the page.");
       }
     };
-  }, [chatId, enabled, cleanup, onMessageUpdate, onPermissionRequest, onError]);
+  }, [chatId, enabled, cleanup, onMessageUpdate, onPermissionRequest, onDashboardUpdate, onError]);
 
   const reconnect = useCallback(() => {
     reconnectAttemptsRef.current = 0;
@@ -233,6 +271,7 @@ export function useChatStream({
   return {
     messages,
     permission,
+    dashboards,
     isConnected,
     error,
     reconnect,

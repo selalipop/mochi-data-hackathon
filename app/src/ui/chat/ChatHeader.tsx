@@ -36,7 +36,7 @@ export function ChatHeader({ title, chatId }: ChatHeaderProps) {
 
   return (
     <header
-      className="flex items-center gap-3 border-b border-border px-4 py-3"
+      className="flex h-header items-center gap-3 border-b border-border px-4"
       data-testid="chat-header"
     >
       <Link

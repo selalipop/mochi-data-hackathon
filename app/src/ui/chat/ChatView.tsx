@@ -5,7 +5,8 @@ import { MessageList } from "./MessageList";
 import { MessageInput } from "./MessageInput";
 import { MachineStatus } from "./MachineStatus";
 import { PermissionModal } from "./PermissionModal";
-import type { Message, PermissionState } from "@/lib/chat/useChatStream";
+import { DashboardList } from "./DashboardList";
+import type { Message, PermissionState, Dashboard } from "@/lib/chat/useChatStream";
 
 interface Chat {
   id: string;
@@ -18,6 +19,7 @@ interface Machine {
   id: string;
   state: string;
   flyMachineId?: string | null;
+  flyAppName?: string | null;
   errorMessage?: string | null;
 }
 
@@ -32,6 +34,7 @@ interface PermissionRequest {
 interface ChatViewProps {
   chat: Chat;
   messages: Message[];
+  dashboards: Dashboard[];
   machine: Machine | null;
   isStreaming: boolean;
   pendingPermission: PermissionRequest | PermissionState | null;
@@ -40,6 +43,7 @@ interface ChatViewProps {
 export function ChatView({
   chat,
   messages,
+  dashboards,
   machine,
   isStreaming,
   pendingPermission,
@@ -77,6 +81,9 @@ export function ChatView({
       <ChatHeader title={chat.title ?? "New Chat"} chatId={chat.id} />
 
       <MessageList messages={messages} />
+
+      {/* Dashboard list */}
+      <DashboardList dashboards={dashboards} flyMachineId={machine?.flyMachineId} />
 
       {/* Machine status indicator */}
       {machine && machine.state !== "started" && (

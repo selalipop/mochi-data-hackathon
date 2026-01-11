@@ -230,7 +230,7 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
             }
 
             case "tool_use": {
-              // Tool use blocks - use same atomic pattern
+              // Tool use blocks - handle create and updates with seq ordering
               await AssistantMessage.collection.updateOne(
                 { messageId: payload.messageId },
                 [
@@ -241,12 +241,50 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
                           vars: {
                             currentBlocks: { $ifNull: ["$blocks", []] },
                             targetIndex: payload.blockIndex,
+                            newSeq: payload.seq,
+                            newInput: payload.toolInput ?? {},
                           },
                           in: {
                             $cond: {
+                              // If array already has element at targetIndex
                               if: { $gt: [{ $size: "$$currentBlocks" }, "$$targetIndex"] },
-                              // Block exists - don't overwrite (tool_use is sent once)
-                              then: "$$currentBlocks",
+                              then: {
+                                // Map over array and update the target element if seq is higher
+                                $map: {
+                                  input: { $range: [0, { $size: "$$currentBlocks" }] },
+                                  as: "idx",
+                                  in: {
+                                    $cond: {
+                                      if: { $eq: ["$$idx", "$$targetIndex"] },
+                                      then: {
+                                        $cond: {
+                                          // Only update if new seq > existing seq
+                                          if: {
+                                            $gt: [
+                                              "$$newSeq",
+                                              {
+                                                $ifNull: [
+                                                  { $getField: { field: "seq", input: { $arrayElemAt: ["$$currentBlocks", "$$idx"] } } },
+                                                  -1,
+                                                ],
+                                              },
+                                            ],
+                                          },
+                                          then: {
+                                            $mergeObjects: [
+                                              { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                              { input: "$$newInput", seq: "$$newSeq" },
+                                            ],
+                                          },
+                                          else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                        },
+                                      },
+                                      else: { $arrayElemAt: ["$$currentBlocks", "$$idx"] },
+                                    },
+                                  },
+                                },
+                              },
+                              // Array doesn't have element at targetIndex - pad and add
                               else: {
                                 $concatArrays: [
                                   "$$currentBlocks",
@@ -267,8 +305,8 @@ export const Route = createFileRoute("/api/v1/agent/stream")({
                                       type: "tool_use",
                                       id: payload.toolUseId,
                                       name: payload.toolName,
-                                      input: payload.toolInput,
-                                      seq: payload.seq,
+                                      input: "$$newInput",
+                                      seq: "$$newSeq",
                                     },
                                   ],
                                 ],

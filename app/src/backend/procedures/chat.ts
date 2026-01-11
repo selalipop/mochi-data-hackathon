@@ -12,6 +12,8 @@ import {
   PermissionRequest,
   MachineState,
   PermissionStatus,
+  Dashboard,
+  Artifact,
 } from "@/lib/mongo/models";
 import { serverEnv } from "@/lib/env";
 import { serverLogger } from "@/lib/logger";
@@ -77,7 +79,6 @@ async function createFlyMachine(
         WS_AUTH_TOKEN: wsAuthToken,
         CONVERSATION_ID: chatId,
         ANTHROPIC_API_KEY: anthropicApiKey,
-        PORT: "9000",
       },
       services: [
         {
@@ -563,6 +564,8 @@ export const chatProcedures = {
         Message.deleteMany({ chatId: input.chatId }),
         Machine.deleteOne({ chatId: input.chatId }),
         PermissionRequest.deleteMany({ chatId: input.chatId }),
+        Dashboard.deleteMany({ chatId: input.chatId }),
+        Artifact.deleteMany({ chatId: input.chatId }),
       ]);
 
       return { success: true };
@@ -714,6 +717,210 @@ export const chatProcedures = {
       if (!result) {
         throw new Error("Chat not found");
       }
+
+      return { success: true };
+    }),
+
+  /**
+   * Get all dashboards for a chat
+   */
+  getDashboards: base
+    .input(z.object({ chatId: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      const dashboards = await Dashboard.find({ chatId: input.chatId })
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
+
+      return dashboards.map((d) => ({
+        id: d._id.toString(),
+        name: d.name,
+        displayName: d.displayName,
+        notebookPath: d.notebookPath,
+        status: d.status,
+        errorMessage: d.errorMessage,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      }));
+    }),
+
+  /**
+   * Get a single dashboard by name
+   */
+  getDashboard: base
+    .input(z.object({ chatId: z.string(), name: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      const dashboard = await Dashboard.findOne({
+        chatId: input.chatId,
+        name: input.name,
+      })
+        .lean()
+        .exec();
+
+      if (!dashboard) {
+        throw new Error("Dashboard not found");
+      }
+
+      return {
+        id: dashboard._id.toString(),
+        name: dashboard.name,
+        displayName: dashboard.displayName,
+        notebookPath: dashboard.notebookPath,
+        status: dashboard.status,
+        errorMessage: dashboard.errorMessage,
+        createdAt: dashboard.createdAt,
+        updatedAt: dashboard.updatedAt,
+      };
+    }),
+
+  /**
+   * Delete a dashboard
+   */
+  deleteDashboard: base
+    .input(z.object({ chatId: z.string(), name: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      await Dashboard.deleteOne({
+        chatId: input.chatId,
+        name: input.name,
+      });
+
+      return { success: true };
+    }),
+
+  /**
+   * Get all artifacts for a chat
+   */
+  getArtifacts: base
+    .input(z.object({ chatId: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      const artifacts = await Artifact.find({ chatId: input.chatId })
+        .select("-contentBase64") // Exclude content for listing (performance)
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
+
+      return artifacts.map((a) => ({
+        id: a._id.toString(),
+        artifactId: a.artifactId,
+        fileName: a.fileName,
+        displayName: a.displayName,
+        mimeType: a.mimeType,
+        fileSizeBytes: a.fileSizeBytes,
+        sourcePath: a.sourcePath,
+        status: a.status,
+        errorMessage: a.errorMessage,
+        createdAt: a.createdAt,
+      }));
+    }),
+
+  /**
+   * Get a single artifact by ID (includes content for download)
+   */
+  getArtifact: base
+    .input(z.object({ chatId: z.string(), artifactId: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      const artifact = await Artifact.findOne({
+        chatId: input.chatId,
+        artifactId: input.artifactId,
+      })
+        .lean()
+        .exec();
+
+      if (!artifact) {
+        throw new Error("Artifact not found");
+      }
+
+      return {
+        id: artifact._id.toString(),
+        artifactId: artifact.artifactId,
+        fileName: artifact.fileName,
+        displayName: artifact.displayName,
+        mimeType: artifact.mimeType,
+        fileSizeBytes: artifact.fileSizeBytes,
+        contentBase64: artifact.contentBase64,
+        sourcePath: artifact.sourcePath,
+        status: artifact.status,
+        errorMessage: artifact.errorMessage,
+        createdAt: artifact.createdAt,
+      };
+    }),
+
+  /**
+   * Delete an artifact
+   */
+  deleteArtifact: base
+    .input(z.object({ chatId: z.string(), artifactId: z.string() }))
+    .handler(async ({ input }) => {
+      await ensureConnected();
+      const userId = await getCurrentUserId();
+
+      // Verify chat belongs to user
+      const chat = await Chat.findOne({ _id: input.chatId, userId })
+        .lean()
+        .exec();
+      if (!chat) {
+        throw new Error("Chat not found");
+      }
+
+      await Artifact.deleteOne({
+        chatId: input.chatId,
+        artifactId: input.artifactId,
+      });
 
       return { success: true };
     }),

@@ -16,6 +16,7 @@ export interface Config {
   // Paths
   workspaceDir: string;
   notebooksDir: string;
+  dashboardsDir: string;
   dataDir: string;
 
   // Agent configuration
@@ -58,6 +59,7 @@ export function loadConfig(): Config {
     anthropicApiKey,
     workspaceDir: process.env.WORKSPACE_DIR || "/home/user/workspace",
     notebooksDir: process.env.NOTEBOOKS_DIR || "/home/user/notebooks",
+    dashboardsDir: process.env.DASHBOARDS_DIR || "/home/user/dashboards",
     dataDir: process.env.DATA_DIR || "/home/user/data",
     allowedTools: allowedToolsStr.split(",").map((t) => t.trim()),
     model: process.env.MODEL || undefined,

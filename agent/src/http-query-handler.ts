@@ -11,6 +11,8 @@ import { SDKClient } from "./sdk-client.ts";
 import { EventTranslator } from "./event-translator.ts";
 import { NotebookDetector } from "./notebook-detector.ts";
 import { CallbackSender } from "./callback-sender.ts";
+import { setDashboardCallbackContextGetter } from "./dashboard-tool.ts";
+import { setArtifactCallbackContextGetter } from "./artifact-tool.ts";
 
 interface HttpQueryState {
   isProcessing: boolean;
@@ -72,6 +74,7 @@ export class HttpQueryHandler {
         config: {
           workspaceDir: this.config.workspaceDir,
           notebooksDir: this.config.notebooksDir,
+          dashboardsDir: this.config.dashboardsDir,
           dataDir: this.config.dataDir,
           allowedTools: this.config.allowedTools,
           model: this.config.model,
@@ -89,6 +92,18 @@ export class HttpQueryHandler {
       sender,
       messageId: request.messageId,
     });
+
+    // Set dashboard callback context getter for tool notifications
+    setDashboardCallbackContextGetter(() => ({
+      sender,
+      messageId: request.messageId,
+    }));
+
+    // Set artifact callback context getter for file artifact tool
+    setArtifactCallbackContextGetter(() => ({
+      sender,
+      messageId: request.messageId,
+    }));
 
     this.state.isProcessing = true;
     this.state.currentMessageId = request.messageId;
@@ -198,8 +213,10 @@ export class HttpQueryHandler {
       console.log(`[HttpHandler] Flushing error callback...`);
       await sender.flush();
     } finally {
-      // Clear C1 callback context
+      // Clear callback contexts
       this.sdkClient?.clearC1CallbackContext();
+      setDashboardCallbackContextGetter(() => null);
+      setArtifactCallbackContextGetter(() => null);
       this.state.isProcessing = false;
       this.state.currentMessageId = null;
       console.log(`[HttpHandler] handleQuery END`);

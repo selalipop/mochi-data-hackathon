@@ -1,0 +1,20 @@
+# Fly Dashboard Proxy
+# Extracts instance ID from URL path and adds fly-force-instance-id header
+
+:8080 {
+    # Health check
+    handle /health {
+        respond "ok" 200
+    }
+
+    # Pattern: /{instanceId}/* -> forward to machine with header
+    @hasInstance path_regexp instance ^/([^/]+)(.*)$
+
+    handle @hasInstance {
+        rewrite * {re.instance.2}
+        reverse_proxy https://mochi-machines.fly.dev {
+            header_up Host mochi-machines.fly.dev
+            header_up fly-force-instance-id {re.instance.1}
+        }
+    }
+}

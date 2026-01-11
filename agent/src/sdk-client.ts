@@ -14,6 +14,8 @@ import type { AgentConfig } from "./types.ts";
 import type { Config } from "./config.ts";
 import type { CallbackSender } from "./callback-sender.ts";
 import { existsSync } from "node:fs";
+import { dashboardMcpServer } from "./dashboard-tool.ts";
+import { artifactMcpServer } from "./artifact-tool.ts";
 
 // C1 callback context (kept for interface compatibility, C1 disabled for now)
 export interface C1CallbackContext {
@@ -95,15 +97,52 @@ export class SDKClient {
     this.abortController = new AbortController();
     console.log("[SDKClient] AbortController created");
 
-    // Build allowed tools list (C1 disabled)
-    const allowedTools = [...this.config.allowedTools];
+    // Build allowed tools list (C1 disabled, dashboard and artifacts enabled)
+    const allowedTools = [
+      ...this.config.allowedTools,
+      "mcp__dashboard-tools__PublishNotebookAsDashboard",
+      "mcp__artifact-tools__CreateFileArtifact",
+    ];
     console.log("[SDKClient] Allowed tools:", allowedTools.join(", "));
 
     const queryOptions = {
       cwd: this.config.workspaceDir,
       // Use Claude Code's default tools and system prompt
       tools: { type: "preset" as const, preset: "claude_code" as const },
-      systemPrompt: { type: "preset" as const, preset: "claude_code" as const },
+      systemPrompt: {
+        type: "preset" as const,
+        preset: "claude_code" as const,
+        append: `
+
+## Dashboard Publishing
+
+You can publish Jupyter notebooks as interactive marimo dashboards using the PublishNotebookAsDashboard tool.
+
+When users request a dashboard or want to visualize data analysis results:
+1. Create a Jupyter notebook (.ipynb) with the analysis in ${this.config.notebooksDir}
+2. Use the PublishNotebookAsDashboard tool to convert and publish it
+3. Provide the user with the dashboard URL (accessible at /dashboard/{dashboardName})
+
+The marimo server auto-updates, so dashboards are immediately accessible after publishing.
+Dashboards are stored in ${this.config.dashboardsDir}.
+
+## File Artifacts
+
+You can create downloadable file artifacts using the CreateFileArtifact tool.
+
+When users want to download or export files from the workspace:
+1. Create the file in the workspace (${this.config.workspaceDir})
+2. Use CreateFileArtifact to make it downloadable
+3. The artifact will be available for download in the chat interface
+
+Supported: Any file type up to 10MB (CSV, JSON, images, PDFs, etc.)
+`,
+      },
+      // Add MCP servers for custom tools
+      mcpServers: {
+        "dashboard-tools": dashboardMcpServer,
+        "artifact-tools": artifactMcpServer,
+      },
       allowedTools,
       permissionMode: "bypassPermissions" as const,
       allowDangerouslySkipPermissions: true, // Required when using bypassPermissions

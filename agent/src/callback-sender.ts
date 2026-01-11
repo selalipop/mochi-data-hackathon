@@ -11,6 +11,8 @@ import type {
   CompleteCallbackPayload,
   ErrorCallbackPayload,
   C1CallbackPayload,
+  DashboardCallbackPayload,
+  ArtifactCallbackPayload,
 } from "./types.ts";
 
 export interface CallbackSenderConfig {
@@ -172,6 +174,108 @@ export class CallbackSender {
     };
 
     this.enqueue(`${this.config.callbackUrl}/c1-stream`, payload);
+  }
+
+  /**
+   * Send dashboard created event
+   */
+  sendDashboardCreated(
+    messageId: string,
+    name: string,
+    notebookPath: string,
+    displayName?: string
+  ): void {
+    console.log(`[CallbackSender] sendDashboardCreated: name=${name}, path=${notebookPath}`);
+    const payload: DashboardCallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      name,
+      displayName,
+      notebookPath,
+      status: "created",
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/dashboard`, payload);
+  }
+
+  /**
+   * Send dashboard error event
+   */
+  sendDashboardError(
+    messageId: string,
+    name: string,
+    notebookPath: string,
+    errorMessage: string
+  ): void {
+    console.error(`[CallbackSender] sendDashboardError: name=${name}, error=${errorMessage}`);
+    const payload: DashboardCallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      name,
+      notebookPath,
+      status: "error",
+      errorMessage,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/dashboard`, payload);
+  }
+
+  /**
+   * Send artifact created event
+   */
+  sendArtifactCreated(
+    messageId: string,
+    artifactId: string,
+    fileName: string,
+    mimeType: string,
+    fileSizeBytes: number,
+    contentBase64: string,
+    sourcePath: string,
+    displayName?: string
+  ): void {
+    console.log(`[CallbackSender] sendArtifactCreated: artifactId=${artifactId}, fileName=${fileName}, size=${fileSizeBytes}`);
+    const payload: ArtifactCallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      artifactId,
+      fileName,
+      displayName,
+      mimeType,
+      fileSizeBytes,
+      contentBase64,
+      sourcePath,
+      status: "created",
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/artifact`, payload);
+  }
+
+  /**
+   * Send artifact error event
+   */
+  sendArtifactError(
+    messageId: string,
+    artifactId: string,
+    fileName: string,
+    sourcePath: string,
+    errorMessage: string
+  ): void {
+    console.error(`[CallbackSender] sendArtifactError: artifactId=${artifactId}, fileName=${fileName}, error=${errorMessage}`);
+    const payload: ArtifactCallbackPayload = {
+      chatId: this.config.chatId,
+      messageId,
+      authToken: this.config.authToken,
+      artifactId,
+      fileName,
+      sourcePath,
+      status: "error",
+      errorMessage,
+    };
+
+    this.enqueue(`${this.config.callbackUrl}/artifact`, payload);
   }
 
   /**

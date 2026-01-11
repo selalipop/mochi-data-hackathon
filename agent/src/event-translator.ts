@@ -7,6 +7,7 @@
  */
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { parse as parsePartialJson } from "partial-json";
 import type {
   TranslatedEvent,
   TextEvent,
@@ -19,8 +20,10 @@ import type {
 interface BlockInfo {
   type: "text" | "thinking" | "tool_use" | "tool_result";
   accumulatedText: string; // Full text so far (for text/thinking)
+  accumulatedJson: string; // Full JSON so far (for tool_use input)
   seq: number; // Sequence number for this block
   toolUseId?: string;
+  toolName?: string; // Store tool name for emitting updates
 }
 
 export class EventTranslator {
@@ -30,6 +33,8 @@ export class EventTranslator {
   private toolUseIndexById: Map<string, number> = new Map();
   // Next block index for tool_result (not provided by SDK directly)
   private nextBlockIndex = 0;
+  // Offset to add to SDK block indices for multi-turn handling
+  private turnOffset = 0;
 
   /**
    * Reset state between queries.
@@ -38,6 +43,7 @@ export class EventTranslator {
     this.blocks.clear();
     this.toolUseIndexById.clear();
     this.nextBlockIndex = 0;
+    this.turnOffset = 0;
   }
 
   /**
@@ -86,8 +92,10 @@ export class EventTranslator {
           this.blocks.set(i, {
             type: "tool_use",
             accumulatedText: "",
+            accumulatedJson: JSON.stringify(block.input),
             seq: 0,
             toolUseId: block.id,
+            toolName: block.name,
           });
           this.toolUseIndexById.set(block.id, i);
           this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
@@ -108,6 +116,7 @@ export class EventTranslator {
         this.blocks.set(blockIndex, {
           type: "tool_result",
           accumulatedText: "",
+          accumulatedJson: "",
           seq: 0,
           toolUseId: block.tool_use_id,
         });
@@ -141,6 +150,7 @@ export class EventTranslator {
           this.blocks.set(i, {
             type: "text",
             accumulatedText: block.text,
+            accumulatedJson: "",
             seq: 0,
           });
           this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
@@ -171,6 +181,7 @@ export class EventTranslator {
           this.blocks.set(i, {
             type: "thinking",
             accumulatedText: block.thinking,
+            accumulatedJson: "",
             seq: 0,
           });
           this.nextBlockIndex = Math.max(this.nextBlockIndex, i + 1);
@@ -198,8 +209,16 @@ export class EventTranslator {
     const event = message.event;
 
     switch (event.type) {
+      case "message_start": {
+        // New turn starts - offset all future indices by current nextBlockIndex
+        // This prevents later turns from overwriting earlier blocks
+        this.turnOffset = this.nextBlockIndex;
+        break;
+      }
+
       case "content_block_start": {
-        const blockIndex = event.index;
+        const sdkIndex = event.index;
+        const blockIndex = sdkIndex + this.turnOffset;
         const block = event.content_block;
         this.nextBlockIndex = Math.max(this.nextBlockIndex, blockIndex + 1);
 
@@ -207,6 +226,7 @@ export class EventTranslator {
           this.blocks.set(blockIndex, {
             type: "text",
             accumulatedText: "",
+            accumulatedJson: "",
             seq: 0,
           });
           // Emit initial empty text block
@@ -221,6 +241,7 @@ export class EventTranslator {
           this.blocks.set(blockIndex, {
             type: "thinking",
             accumulatedText: "",
+            accumulatedJson: "",
             seq: 0,
           });
           yield {
@@ -234,8 +255,10 @@ export class EventTranslator {
           this.blocks.set(blockIndex, {
             type: "tool_use",
             accumulatedText: "",
+            accumulatedJson: "",
             seq: 0,
             toolUseId: block.id,
+            toolName: block.name,
           });
           this.toolUseIndexById.set(block.id, blockIndex);
 
@@ -253,7 +276,8 @@ export class EventTranslator {
       }
 
       case "content_block_delta": {
-        const blockIndex = event.index;
+        const sdkIndex = event.index;
+        const blockIndex = sdkIndex + this.turnOffset;
         const delta = event.delta;
         const existing = this.blocks.get(blockIndex);
 
@@ -278,8 +302,33 @@ export class EventTranslator {
             content: existing.accumulatedText, // Full text, not delta
             message_id: messageId,
           } as ThinkingEvent;
+        } else if (delta.type === "input_json_delta" && existing) {
+          // Accumulate JSON and parse with partial-json
+          existing.accumulatedJson += delta.partial_json;
+          existing.seq++;
+
+          // partial-json handles incomplete JSON gracefully
+          let parsed: Record<string, unknown> = {};
+          try {
+            parsed = parsePartialJson(existing.accumulatedJson) as Record<
+              string,
+              unknown
+            >;
+          } catch {
+            // Even partial-json might fail on very malformed input
+            parsed = {};
+          }
+
+          yield {
+            type: "tool_start",
+            block_index: blockIndex,
+            seq: existing.seq,
+            tool_use_id: existing.toolUseId!,
+            tool: existing.toolName!,
+            input: parsed,
+            message_id: messageId,
+          } as ToolStartEvent;
         }
-        // input_json_delta for tool_use is handled by the assistant message
         break;
       }
 
